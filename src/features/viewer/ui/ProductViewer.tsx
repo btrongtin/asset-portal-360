@@ -14,6 +14,8 @@ type Progress = Pick<ViewerState, 'loaded' | 'failed' | 'total'>
 export function ProductViewer({ variant, productName }: ProductViewerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [progress, setProgress] = useState<Progress>({ loaded: 0, failed: 0, total: variant.frameCount })
+  // Bumped by Retry: a new controller means a new frame store that fetches every frame again.
+  const [loadAttempt, setLoadAttempt] = useState(0)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -30,15 +32,15 @@ export function ProductViewer({ variant, productName }: ProductViewerProps) {
         ),
     })
     return () => controller.dispose()
-  }, [variant, productName])
+  }, [variant, productName, loadAttempt])
 
   return (
     <div className="relative size-full">
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 size-full cursor-grab rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:cursor-grabbing"
+        className="absolute inset-0 size-full cursor-grab rounded-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus active:cursor-grabbing"
       />
-      <ViewerProgress {...progress} />
+      <ViewerProgress {...progress} onRetry={() => setLoadAttempt((attempt) => attempt + 1)} />
     </div>
   )
 }
