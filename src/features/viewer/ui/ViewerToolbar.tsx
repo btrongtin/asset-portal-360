@@ -31,7 +31,6 @@ function ZoomButton({ label, unavailable, onPress, children }: ZoomButtonProps) 
       onClick={() => {
         if (!unavailable) onPress()
       }}
-      className="aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:translate-y-0 aria-disabled:hover:shadow-stock aria-disabled:active:translate-y-0"
     >
       {children}
     </Button>

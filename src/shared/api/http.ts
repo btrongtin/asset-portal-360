@@ -1,4 +1,5 @@
-import type { ApiErrorBody } from '@/domain/export'
+import type { ApiErrorBody } from '@/domain/api-error'
+import { isAbortError } from '@/shared/lib/async'
 
 /** A non-2xx API response. `body` is the `{ error }` payload when the server sent one. */
 export class ApiError extends Error {
@@ -13,6 +14,17 @@ export class ApiError extends Error {
   }
 }
 
+/** The request never got an answer: offline, DNS, connection dropped (fetch's TypeError is the cause). */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super('The server could not be reached.', { cause })
+    this.name = 'NetworkError'
+  }
+}
+
+/** What apiFetch rejects with, apart from an abort error when the caller cancels. */
+export type ApiClientError = ApiError | NetworkError
+
 async function readErrorBody(response: Response): Promise<ApiErrorBody | null> {
   try {
     const payload = (await response.json()) as { error?: ApiErrorBody }
@@ -22,14 +34,30 @@ async function readErrorBody(response: Response): Promise<ApiErrorBody | null> {
   }
 }
 
+function toClientError(error: unknown): unknown {
+  return isAbortError(error) ? error : new NetworkError(error)
+}
+
 /**
- * Fetches a JSON API path relative to the page. Resolves the parsed body on 2xx,
- * `undefined` on 204, and throws ApiError otherwise. Network failures reject
- * with fetch's own error, so callers can tell "offline" from "server said no".
+ * Fetches a JSON API path relative to the page. Resolves the parsed body on 2xx
+ * and `undefined` on 204. Throws ApiError when the server answered with an error
+ * (or with a body that is not JSON) and NetworkError when it could not be reached,
+ * so callers can tell "offline, try again" from "the server said no". An abort
+ * rejects with the abort error unchanged.
  */
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(new URL(path, window.location.href), init)
+  let response: Response
+  try {
+    response = await fetch(new URL(path, window.location.href), init)
+  } catch (error) {
+    throw toClientError(error)
+  }
   if (!response.ok) throw new ApiError(response.status, await readErrorBody(response))
   if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  try {
+    return (await response.json()) as T
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw toClientError(error)
+    throw new ApiError(response.status, { code: 'invalid_response', message: 'The server sent an unreadable response.' })
+  }
 }

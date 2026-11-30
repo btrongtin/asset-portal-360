@@ -213,7 +213,8 @@ test('rapid variant switching ends on the last choice', async ({ page }) => {
   })
   page.on('pageerror', (error) => errors.push(error.message))
   const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
-  await expect(viewer).toHaveAttribute('data-drawn-src', /\/stone\/800\/frame-00/)
+  // 800 or, once the idle sharpening has run (desktop at DPR 2), 1600.
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/stone\/(800|1600)\/frame-00/)
   const colours = page.getByRole('radiogroup', { name: 'Colour' })
 
   for (let i = 0; i < 10; i++) {

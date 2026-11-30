@@ -2,7 +2,7 @@
 import { HttpResponse, http } from 'msw/http'
 import { afterEach, expect, test } from 'vitest'
 import { createMockNetwork, type MockNetwork } from '@/mocks/network'
-import { ApiError, apiFetch } from './http'
+import { ApiError, apiFetch, NetworkError } from './http'
 
 let network: MockNetwork | null = null
 
@@ -38,4 +38,29 @@ test('apiFetch throws ApiError with a null body when the error is not JSON', asy
 test('apiFetch resolves undefined on 204', async () => {
   await serve(http.delete('/api/thing', () => new HttpResponse(null, { status: 204 })))
   await expect(apiFetch('/api/thing', { method: 'DELETE' })).resolves.toBeUndefined()
+})
+
+test('a request that never reaches the server throws NetworkError', async () => {
+  await serve(http.get('/api/thing', () => HttpResponse.error()))
+  const thrown = await apiFetch('/api/thing').catch((e: unknown) => e)
+  expect(thrown).toBeInstanceOf(NetworkError)
+  expect((thrown as NetworkError).cause).toBeInstanceOf(TypeError)
+})
+
+test('an aborted request rejects with the abort error, not NetworkError', async () => {
+  await serve(http.get('/api/thing', () => HttpResponse.json({ id: 1 })))
+  const controller = new AbortController()
+  controller.abort()
+  const thrown = await apiFetch('/api/thing', { signal: controller.signal }).catch((e: unknown) => e)
+  expect(thrown).not.toBeInstanceOf(NetworkError)
+  expect(thrown).toMatchObject({ name: 'AbortError' })
+})
+
+test('a 2xx body that is not JSON throws ApiError invalid_response', async () => {
+  await serve(http.get('/api/thing', () => new HttpResponse('<html>', { status: 200 })))
+  await expect(apiFetch('/api/thing')).rejects.toMatchObject({
+    name: 'ApiError',
+    status: 200,
+    body: { code: 'invalid_response' },
+  })
 })

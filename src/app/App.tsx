@@ -1,5 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { ExportDialog } from '@/features/export/ui/ExportDialog'
+import { ExportStatusAnnouncer, ExportTray } from '@/features/export/ui/ExportTray'
+import { useActiveExport } from '@/features/export/ui/use-active-export'
 import { useProduct } from '@/features/viewer/api/use-product'
 import { ProductViewer } from '@/features/viewer/ui/ProductViewer'
 import { VariantPicker } from '@/features/viewer/ui/VariantPicker'
@@ -54,14 +57,17 @@ export function App() {
   const crumbs = product ? [PORTAL_NAME, product.brand, product.name] : [PORTAL_NAME]
   const [variantId, setVariantId] = useState<string>()
   const variant = product?.variants.find((candidate) => candidate.id === variantId) ?? product?.variants[0]
+  const activeExport = useActiveExport()
+  const exportTriggerRef = useRef<HTMLButtonElement>(null)
 
   return (
-    <div className="min-h-dvh bg-background">
+    // A column, so the phone tray (sticky, last) rests on the bottom edge even on a short page.
+    <div className="flex min-h-dvh flex-col bg-background">
       <header className="border-b bg-paper">
         <Breadcrumb items={crumbs} />
       </header>
 
-      <main className="mx-auto grid max-w-(--container) gap-6 px-(--gutter) py-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 lg:py-10">
+      <main className="mx-auto grid w-full max-w-(--container) flex-1 content-start gap-6 px-(--gutter) py-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 lg:py-10">
         <section aria-label="360 view" className="min-w-0">
           <div className="stage aspect-16/10 w-full overflow-hidden rounded-card border shadow-card">
             {product && variant && <ProductViewer variant={variant} productName={product.name} />}
@@ -85,11 +91,39 @@ export function App() {
           <p className="max-w-[40ch] text-ink-2">
             Drag to turn the sofa, zoom in to check the fabric, then export the image set you need.
           </p>
-          <Button size="lg" className="self-start" disabled={!product}>
-            Export images
-          </Button>
+          {product ? (
+            <ExportDialog
+              product={product}
+              lockedReason={activeExport.busy ? 'You can start another export when this one finishes.' : null}
+              triggerRef={exportTriggerRef}
+              onCreated={activeExport.start}
+            />
+          ) : (
+            <Button size="lg" className="self-start" disabled>
+              Export images
+            </Button>
+          )}
         </aside>
       </main>
+
+      {activeExport.view && (
+        <ExportTray
+          view={activeExport.view}
+          onCancel={activeExport.cancel}
+          cancelling={activeExport.cancelling}
+          cancelError={activeExport.cancelError}
+          onRetryPackaging={activeExport.retryPackaging}
+          retryingPackaging={activeExport.retryingPackaging}
+          retryPackagingError={activeExport.retryPackagingError}
+          onRetryPolling={activeExport.retryPolling}
+          onDismiss={() => {
+            activeExport.dismiss()
+            // The tray and its Close button are gone: hand focus back to where exports start.
+            exportTriggerRef.current?.focus()
+          }}
+        />
+      )}
+      <ExportStatusAnnouncer view={activeExport.view} />
     </div>
   )
 }

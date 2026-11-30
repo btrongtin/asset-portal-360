@@ -6,13 +6,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createHandlers } from '@/mocks/handlers'
 import { createMockNetwork, type MockNetwork } from '@/mocks/network'
 import { errorResponse } from '@/mocks/server/responses'
-import { createMemoryStorage } from '@/shared/lib/storage'
+import { createTestContext } from '@/mocks/server/test-context'
 import { App } from './App'
 import { Providers } from './providers'
 
 let network: MockNetwork | null = null
 
-async function renderApp(handlers = createHandlers({ storage: createMemoryStorage(), now: () => 0 })) {
+async function renderApp(handlers = createHandlers(createTestContext())) {
   network = createMockNetwork(handlers)
   await network.enable()
   // No retries: the error state should show as soon as the first request fails.
@@ -26,7 +26,7 @@ async function renderApp(handlers = createHandlers({ storage: createMemoryStorag
 
 beforeEach(() => {
   // Browser APIs the viewer uses that jsdom lacks; the viewer itself is tested in viewer-controller.test.ts.
-  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   vi.stubGlobal(
     'ResizeObserver',
     class {

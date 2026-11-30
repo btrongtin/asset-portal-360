@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest'
-import { createMemoryStorage, readJson, writeJson } from './storage'
+import { expect, test, vi } from 'vitest'
+import { browserStorage, createMemoryStorage, readJson, removeKeysWithPrefix, writeJson } from './storage'
 
 test('writeJson and readJson round-trip a value', () => {
   const storage = createMemoryStorage()
@@ -22,4 +22,30 @@ test('memory storage removes keys', () => {
   storage.setItem('k', 'v')
   storage.removeItem('k')
   expect(storage.getItem('k')).toBeNull()
+})
+
+test('removeKeysWithPrefix removes only the matching keys', () => {
+  const storage = createMemoryStorage()
+  storage.setItem('mock:jobs', '1')
+  storage.setItem('mock:idempotency', '2')
+  storage.setItem('portal:active-export', '3')
+  removeKeysWithPrefix(storage, 'mock:')
+  expect(storage.getItem('mock:jobs')).toBeNull()
+  expect(storage.getItem('mock:idempotency')).toBeNull()
+  expect(storage.getItem('portal:active-export')).toBe('3')
+})
+
+test('browserStorage falls back to one shared memory store when localStorage is blocked', () => {
+  const blocked = Object.defineProperty({}, 'localStorage', {
+    get() {
+      throw new Error('SecurityError')
+    },
+  })
+  vi.stubGlobal('window', blocked)
+  try {
+    browserStorage().setItem('k', 'v')
+    expect(browserStorage().getItem('k')).toBe('v')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

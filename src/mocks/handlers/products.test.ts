@@ -2,14 +2,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import type { Product } from '@/domain/product'
 import { ApiError, apiFetch } from '@/shared/api/http'
-import { createMemoryStorage } from '@/shared/lib/storage'
 import { createMockNetwork, type MockNetwork } from '../network'
+import { createTestContext } from '../server/test-context'
 import { createHandlers } from './index'
 
 let network: MockNetwork
 
 beforeAll(async () => {
-  network = createMockNetwork(createHandlers({ storage: createMemoryStorage(), now: () => 0 }))
+  network = createMockNetwork(createHandlers(createTestContext()))
   await network.enable()
 })
 
