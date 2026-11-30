@@ -30,8 +30,12 @@ interface Session {
 
 let session: Session | null = null
 
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0))
+/**
+ * Waits for the next animation frame. Path-tracing draws are heavy: queueing them
+ * faster than the GPU finishes them makes Chrome's GPU watchdog drop the WebGL context.
+ */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()))
 }
 
 function createRenderer(width: number, height: number, mode: SceneOptions['mode']): WebGLRenderer {
@@ -51,6 +55,7 @@ function createPathTracer(renderer: WebGLRenderer): WebGLPathTracer {
   pathTracer.minSamples = 1
   pathTracer.rasterizeScene = false
   pathTracer.tiles.set(2, 2)
+  pathTracer.bounces = 5
   return pathTracer
 }
 
@@ -59,7 +64,7 @@ async function pathTrace(pathTracer: WebGLPathTracer, studio: StudioScene, sampl
   pathTracer.reset()
   while (pathTracer.samples < samples) {
     pathTracer.renderSample()
-    await nextTask()
+    await nextFrame()
   }
 }
 
@@ -81,6 +86,7 @@ window.renderApi = {
     if (pathTracer) await pathTrace(pathTracer, studio, samples)
     else renderer.render(studio.scene, studio.camera)
 
+    if (renderer.getContext().isContextLost()) throw new Error(`WebGL context lost while rendering frame ${index}`)
     return renderer.domElement.toDataURL('image/png')
   },
 
