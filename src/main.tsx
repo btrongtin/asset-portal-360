@@ -16,7 +16,7 @@ const connectivity = withSimulatedOutage(createBrowserConnectivity(window), mock
 
 createRoot(root).render(
   <StrictMode>
-    <Providers connectivity={connectivity}>
+    <Providers connectivity={connectivity} demo={mock}>
       <App />
     </Providers>
   </StrictMode>,
