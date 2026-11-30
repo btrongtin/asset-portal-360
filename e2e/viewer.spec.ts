@@ -39,12 +39,47 @@ test('arrow keys rotate in 5 degree steps', async ({ page }) => {
   await expect(viewer).toHaveAttribute('aria-valuenow', '355')
 })
 
+test('shows a focus ring that is not clipped by the stage', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await viewer.focus()
+
+  await expect(viewer).toHaveCSS('outline-style', 'solid')
+  // The stage clips overflow, so the ring has to be drawn inside the canvas.
+  const outside = await viewer.evaluate((el) => {
+    const style = getComputedStyle(el)
+    return parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+  })
+  expect(outside).toBeLessThanOrEqual(0)
+})
+
 test('keeps vertical page scroll on touch at 1x', async ({ page }) => {
   const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
   await expect(viewer).toHaveCSS('touch-action', 'pan-y')
 })
 
+test('explains a failed image load and recovers on retry', async ({ page }) => {
+  test.slow() // every frame retries twice with backoff before the viewer gives up
+  await page.route('**/frame-*.webp', (route) => route.abort())
+  await page.reload()
+
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText("Couldn't load the images.", { timeout: 40_000 })
+
+  await page.unroute('**/frame-*.webp')
+  await alert.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })).toHaveAttribute('data-drawn-src', /frame-00/)
+  await expect(alert).toBeHidden()
+})
+
 test('hides the progress once every frame has loaded', async ({ page }) => {
-  await expect(page.getByRole('progressbar', { name: 'Loading frames' })).toBeHidden({ timeout: 15_000 })
+  const frames = new Set<string>()
+  page.on('response', (response) => {
+    if (response.ok() && /\/800\/frame-\d+\.webp$/.test(response.url())) frames.add(response.url())
+  })
+  await page.reload()
+  await expect(page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })).toHaveAttribute('data-drawn-src', /frame-00/)
+
+  await expect.poll(() => frames.size, { timeout: 15_000 }).toBe(72)
+  await expect(page.getByRole('progressbar', { name: 'Loading frames' })).toBeHidden()
   await expect(page.getByText(/Loading \d+\/72/)).toBeHidden()
 })
