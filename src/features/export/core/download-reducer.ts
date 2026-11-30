@@ -27,6 +27,8 @@ export interface DownloadState {
 
 export type DownloadAction =
   | { type: 'started'; total: number | null }
+  /** The response headers arrived: Content-Length, or null when the server did not send it. */
+  | { type: 'size-known'; total: number | null }
   | { type: 'progress'; received: number }
   | { type: 'interrupted'; online: boolean }
   | { type: 'retry-scheduled'; attempt: number }
@@ -69,6 +71,8 @@ export function downloadReducer(state: DownloadState, action: DownloadAction): D
   if (state.phase === 'idle' || FINAL.includes(state.phase)) return state
 
   switch (action.type) {
+    case 'size-known':
+      return { ...state, total: action.total }
     case 'progress':
       if (state.phase !== 'downloading' || action.received <= state.received) return state
       return { ...state, received: action.received }

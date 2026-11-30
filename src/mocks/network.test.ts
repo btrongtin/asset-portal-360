@@ -50,3 +50,30 @@ test('streams a mocked body chunk by chunk', async () => {
   expect(chunks).toEqual(['a', 'b', 'c'])
   expect(res.headers.get('Content-Length')).toBe('3')
 })
+
+test('a body that breaks mid-stream rejects only for the reader, with nothing left unhandled', async () => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  net = createMockNetwork([
+    http.get('http://test/api/broken', () => {
+      let sent = false
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          if (sent) controller.error(new Error('Simulated network loss'))
+          else controller.enqueue(new Uint8Array(4))
+          sent = true
+        },
+      })
+      return new HttpResponse(stream, { headers: { 'Content-Length': '8' } })
+    }),
+  ])
+  await net.enable()
+
+  const response = await fetch('http://test/api/broken')
+  await expect(response.arrayBuffer()).rejects.toThrow()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  process.off('unhandledRejection', onUnhandled)
+  expect(unhandled).toEqual([])
+})

@@ -20,6 +20,11 @@ export function createMockNetwork(handlers: RequestHandler[]): MockNetwork {
     sources: [new InterceptorSource({ interceptors: [new FetchInterceptor()] })],
     handlers,
     onUnhandledFrame: 'bypass',
+    // No console log per request: msw would clone every response and read the clone in
+    // full (doubling an 80 MB download), and a body that breaks mid-stream (simulated
+    // network loss) would leave that read as an unhandled rejection. The Demo controls
+    // request log shows the traffic instead.
+    context: { quiet: true },
   })
 
   return {

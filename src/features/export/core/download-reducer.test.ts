@@ -122,3 +122,10 @@ describe('final states', () => {
     expect(downloadReducer(initialDownloadState, { type: 'completed' })).toBe(initialDownloadState)
   })
 })
+
+test('the size becomes known when the response arrives', () => {
+  const state = run([{ type: 'started', total: null }, { type: 'size-known', total: 2000 }, { type: 'progress', received: 500 }])
+  expect(state).toMatchObject({ phase: 'downloading', total: 2000, received: 500 })
+  expect(selectProgress(state)).toBe(0.25)
+  expect(downloadReducer(initialDownloadState, { type: 'size-known', total: 5 })).toBe(initialDownloadState)
+})
