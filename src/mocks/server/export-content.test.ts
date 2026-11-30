@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { unzipSync } from 'fflate'
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { type FrameSize, type FramesManifest, frameAssetPath } from '@/domain/frame-size'
 import { framesManifest } from '../data/frames-manifest'
 import type { AssetSource } from './asset-source'
 import type { StoredJob } from './db'
-import { createExportContent, describeExport } from './export-content'
+import { createExportContent, describeExport, parseExportRequest } from './export-content'
 import { fakeBytes, PRINT_BYTES_PER_IMAGE, seedFromString } from './fake-file'
 import { storedZipSize, zipEntryName } from './zip-builder'
 
@@ -160,4 +160,23 @@ test('the zip of the real rendered frames is exactly the estimated size', async 
 
   expect(body.size).toBe(sizeBytes)
   expect(Object.keys(unzipSync(body.read(0, body.size)))).toHaveLength(144)
+})
+
+describe('parseExportRequest', () => {
+  test('accepts a valid request and puts colours in catalogue order', () => {
+    expect(
+      parseExportRequest({ productId: 'wrenmoor-sofa', variantIds: ['fjord', 'stone', 'fjord'], preset: 'web-800' }, framesManifest),
+    ).toEqual({ productId: 'wrenmoor-sofa', variantIds: ['stone', 'fjord'], preset: 'web-800' })
+  })
+
+  test.each([
+    ['not an object', 'nope'],
+    ['unknown product', { productId: 'chair', variantIds: ['stone'], preset: 'web-800' }],
+    ['no colour', { productId: 'wrenmoor-sofa', variantIds: [], preset: 'web-800' }],
+    ['unknown colour', { productId: 'wrenmoor-sofa', variantIds: ['pink'], preset: 'web-800' }],
+    ['colours not a list', { productId: 'wrenmoor-sofa', variantIds: 'stone', preset: 'web-800' }],
+    ['unknown preset', { productId: 'wrenmoor-sofa', variantIds: ['stone'], preset: 'tiff' }],
+  ])('rejects %s', (_, value) => {
+    expect(parseExportRequest(value, framesManifest)).toBeNull()
+  })
 })

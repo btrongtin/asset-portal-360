@@ -14,10 +14,14 @@ const EXPORT_PRESETS: ExportPreset[] = [
   { id: 'print-png', label: 'Print — PNG originals (demo data)', format: 'png', isDemoData: true },
 ]
 
+/** URL of a frame file in the asset store. Only the mock server builds these; the app reads them from the API. */
+export function frameUrl(variant: VariantId, size: FrameSize, index: number): string {
+  return ASSET_BASE_URL + frameAssetPath(framesManifest.productId, variant, size, index)
+}
+
 function variant(id: VariantId): ProductVariant {
-  const { productId, frameCount } = framesManifest
-  const urls = (size: FrameSize) =>
-    Array.from({ length: frameCount }, (_, index) => ASSET_BASE_URL + frameAssetPath(productId, id, size, index))
+  const { frameCount } = framesManifest
+  const urls = (size: FrameSize) => Array.from({ length: frameCount }, (_, index) => frameUrl(id, size, index))
   return {
     id,
     name: VARIANT_NAMES[id],

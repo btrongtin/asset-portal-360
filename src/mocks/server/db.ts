@@ -26,6 +26,7 @@ export interface MockDb {
   /** Creates a job, or returns the one already created with this idempotency key. */
   createJob(input: Omit<StoredJob, 'id'>, idempotencyKey: string): StoredJob
   getJob(id: string): StoredJob | null
+  findJobByKey(idempotencyKey: string): StoredJob | null
   /** Marks the job cancelled at `now`; a second cancel keeps the first time. */
   cancelJob(id: string, now: number): StoredJob | null
   listJobs(): StoredJob[]
@@ -38,13 +39,15 @@ const IDEMPOTENCY_KEY = 'mock:idempotency'
 export function createMockDb(storage: KeyValueStorage): MockDb {
   const readJobs = () => readJson<Record<string, StoredJob>>(storage, JOBS_KEY, {})
   const writeJobs = (jobs: Record<string, StoredJob>) => writeJson(storage, JOBS_KEY, jobs)
+  const readKeys = () => readJson<Record<string, string>>(storage, IDEMPOTENCY_KEY, {})
+  const findJobByKey = (idempotencyKey: string) => readJobs()[readKeys()[idempotencyKey]] ?? null
 
   return {
     createJob(input, idempotencyKey) {
-      const jobs = readJobs()
-      const keys = readJson<Record<string, string>>(storage, IDEMPOTENCY_KEY, {})
-      const existing = jobs[keys[idempotencyKey]]
+      const existing = findJobByKey(idempotencyKey)
       if (existing) return existing
+      const jobs = readJobs()
+      const keys = readKeys()
 
       const job: StoredJob = { ...input, id: randomId() }
       writeJobs({ ...jobs, [job.id]: job })
@@ -52,6 +55,7 @@ export function createMockDb(storage: KeyValueStorage): MockDb {
       return job
     },
     getJob: (id) => readJobs()[id] ?? null,
+    findJobByKey,
     cancelJob(id, now) {
       const jobs = readJobs()
       const job = jobs[id]

@@ -1,7 +1,7 @@
 import type { CreateExportRequest } from '@/domain/export'
 import type { FrameSize, FramesManifest } from '@/domain/frame-size'
 import type { ExportPresetId } from '@/domain/product'
-import type { VariantId } from '@/domain/variant'
+import { VARIANT_IDS, type VariantId } from '@/domain/variant'
 import { runWithConcurrency } from '@/shared/lib/async'
 import type { AssetSource } from './asset-source'
 import type { StoredJob } from './db'
@@ -10,6 +10,7 @@ import { buildStoredZip, storedZipSize, type ZipEntry, zipEntryName } from './zi
 
 /** Frame size each web preset zips; print has no frames (demo data). */
 const WEB_FRAME_SIZE: Partial<Record<ExportPresetId, FrameSize>> = { 'web-1600': '1600', 'web-800': '800' }
+const PRESET_IDS: readonly ExportPresetId[] = ['web-1600', 'web-800', 'print-png']
 
 const FRAME_READ_CONCURRENCY = 6
 /** Built zips kept in memory (each holds the whole file). */
@@ -48,6 +49,24 @@ function frameRefs(productId: string, variantIds: string[], size: FrameSize, man
       size: bytes,
     })),
   )
+}
+
+/**
+ * A valid export request, or null. Colours are de-duplicated and put in
+ * catalogue order, so the same selection always gives the same file.
+ */
+export function parseExportRequest(value: unknown, manifest: FramesManifest): CreateExportRequest | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { productId, variantIds, preset } = value as Record<string, unknown>
+  if (productId !== manifest.productId) return null
+  if (!PRESET_IDS.includes(preset as ExportPresetId)) return null
+  if (!Array.isArray(variantIds) || variantIds.length === 0) return null
+  if (!variantIds.every((id) => VARIANT_IDS.includes(id as VariantId))) return null
+  return {
+    productId,
+    variantIds: VARIANT_IDS.filter((id) => variantIds.includes(id)),
+    preset: preset as ExportPresetId,
+  }
 }
 
 /**

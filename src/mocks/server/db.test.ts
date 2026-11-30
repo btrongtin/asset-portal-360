@@ -55,3 +55,10 @@ test('cancelJob records the first cancel time only', () => {
   expect(db.getJob(job.id)?.cancelledAt).toBe(500)
   expect(db.cancelJob('nope', 1)).toBeNull()
 })
+
+test('findJobByKey returns the job created with that key, or null', () => {
+  const db = createMockDb(createMemoryStorage())
+  const job = db.createJob(input, 'key-1')
+  expect(db.findJobByKey('key-1')).toEqual(job)
+  expect(db.findJobByKey('key-2')).toBeNull()
+})
