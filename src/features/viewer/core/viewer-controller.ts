@@ -60,6 +60,8 @@ const WHEEL_LINE_PX = 16
 /** Frames are 16:10; used to place the image before any bitmap has loaded. */
 const FRAME_ASPECT = { width: 1600, height: 1000 }
 const CENTRE: ViewPoint = { x: 0.5, y: 0.5 }
+/** Longest time one inertia step may cover (about four 60 Hz frames). */
+const MAX_INERTIA_STEP_MS = 64
 
 /**
  * Frame i shows the model turned −i·5° (clockwise seen from above), so dragging
@@ -151,12 +153,14 @@ export function createViewerController({
     if (rafId) cancelAnimationFrame(rafId)
     rafId = 0
     if (!context) return
-    context.clearRect(0, 0, canvas.width, canvas.height)
     const highUrl = frames.high[frame]
     const sharp = hires.get(highUrl)
     const shown = store.isLoaded(frame) ? frame : nearestLoaded(frame, frameCount(), (i) => store.isLoaded(i))
     const bitmap = sharp ?? (shown === null ? undefined : store.get(shown))
+    // Nothing loaded yet (e.g. just after a colour switch): keep the last picture rather
+    // than flash an empty stage. Canvas pixels hold no reference to the closed bitmaps.
     if (!bitmap) return
+    context.clearRect(0, 0, canvas.width, canvas.height)
     const target = fitContain(bitmap.width, bitmap.height, canvas.width, canvas.height)
     const source = sourceRect(transform, bitmap.width, bitmap.height)
     context.drawImage(bitmap, source.x, source.y, source.width, source.height, target.x, target.y, target.width, target.height)
@@ -235,7 +239,9 @@ export function createViewerController({
   function inertiaTick(time: number): void {
     inertiaRafId = 0
     if (!inertia) return
-    const step = stepInertia(inertia.velocity, time - inertia.lastTime)
+    // A rAF time can precede the release event (negative step), and a hidden tab pauses
+    // rAF for seconds: either would fling the sofa, so a step is kept to 0..64 ms.
+    const step = stepInertia(inertia.velocity, clamp(time - inertia.lastTime, 0, MAX_INERTIA_STEP_MS))
     inertia.velocity = step.velocity
     inertia.offsetX += step.deltaX
     inertia.lastTime = time
@@ -297,8 +303,9 @@ export function createViewerController({
     stopInertia()
     const { x, y } = localPoint(event)
     gesture.down(event.pointerId, x, y)
-    // A second pointer turns the gesture into a pinch: the rotation so far stays where it is.
-    drag = null
+    // The first pointer at 1× starts a rotation now, so the flick speed counts from the press;
+    // a second pointer turns the gesture into a pinch and the rotation so far stays where it is.
+    drag = gesture.pointerCount === 1 && !zoomed() ? startDrag() : null
     try {
       canvas.setPointerCapture(event.pointerId)
     } catch {
@@ -351,6 +358,8 @@ export function createViewerController({
 
   /** ARIA slider keys: Right/Up +5°, Left/Down −5°, Home first angle, End last angle; +/= and − zoom. */
   function onKeyDown(event: KeyboardEvent): void {
+    // Ctrl/Cmd +/− is the browser's page zoom and Alt+← is Back: never take those over.
+    if (event.ctrlKey || event.metaKey || event.altKey) return
     switch (event.key) {
       case 'ArrowRight':
       case 'ArrowUp':

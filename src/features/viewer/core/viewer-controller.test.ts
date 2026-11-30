@@ -269,6 +269,42 @@ describe('createViewerController', () => {
       expect(canvas.getAttribute('aria-valuenow')).toBe('320')
     })
 
+    test('measures the flick speed from the moment of the press', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      flick(canvas) // 80 px in 32 ms
+
+      advanceFrames(1)
+
+      // 2.5 px/ms for 16 ms = 40 px = 4 more frames back: 320° → 300°.
+      expect(canvas.getAttribute('aria-valuenow')).toBe('300')
+    })
+
+    test('never steps backwards when the first frame is timed before the release', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      flick(canvas) // 2.5 px/ms to the right: frames count down from 64
+      // rAF passes the frame's start time, which can be earlier than the release event.
+      now = 27
+      flushFrames()
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe('320')
+    })
+
+    test('a long pause between frames (hidden tab) does not fling many turns at once', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      flick(canvas)
+
+      now = 10_032
+      flushFrames()
+
+      // At most one ~64 ms step at 2.5 px/ms: 160 px, 16 frames.
+      const turned = 320 - Number(canvas.getAttribute('aria-valuenow'))
+      expect(turned).toBeGreaterThan(0)
+      expect(turned).toBeLessThanOrEqual(16 * 5)
+    })
+
     test('touching again stops the spin', () => {
       const canvas = createWideCanvas()
       controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
@@ -317,6 +353,26 @@ describe('createViewerController', () => {
       press(canvas, 'End')
       expect(canvas.getAttribute('aria-valuenow')).toBe('355')
       press(canvas, 'Home')
+      expect(canvas.getAttribute('aria-valuenow')).toBe('0')
+    })
+
+    test('leaves modified keys such as Ctrl+= page zoom to the browser', () => {
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      const keys: KeyboardEventInit[] = [
+        { key: '=', ctrlKey: true },
+        { key: '-', metaKey: true },
+        { key: 'ArrowLeft', altKey: true },
+      ]
+
+      const prevented = keys.map((init) => {
+        const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })
+        canvas.dispatchEvent(event)
+        return event.defaultPrevented
+      })
+
+      expect(prevented).toEqual([false, false, false])
+      expect(canvas.dataset.scale).toBe('1')
       expect(canvas.getAttribute('aria-valuenow')).toBe('0')
     })
 
@@ -619,6 +675,49 @@ describe('createViewerController', () => {
       expect(stoneRequest?.signal.aborted).toBe(true)
       expect(late.close).toHaveBeenCalled()
       expect(canvas.dataset.drawnSrc).not.toContain('/stone/')
+    })
+
+    test('drops a late hi-res result of the old colour while zoomed', async () => {
+      const net = controllableFetch()
+      const canvas = canvasOfWidth(780)
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      controller.zoomIn()
+      const stoneRequest = net.find(STONE.high[0])
+      expect(stoneRequest).toBeDefined()
+
+      controller.setVariant(FJORD)
+      const late = fakeBitmap(1600, 1000)
+      net.resolve(STONE.high[0], late)
+      await Promise.resolve()
+      net.resolve(FJORD.low[0], fakeBitmap())
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(FJORD.low[0])
+      })
+
+      expect(stoneRequest?.signal.aborted).toBe(true)
+      expect(late.close).toHaveBeenCalled()
+      expect(net.urls()).toContain(FJORD.high[0])
+    })
+
+    test('keeps the old picture on screen until the new colour has a frame', async () => {
+      const canvas = createCanvas()
+      controller = createViewerController({
+        canvas,
+        frames: STONE,
+        label: 'Rotate',
+        fetchBitmap: (url) => (url === STONE.low[0] ? Promise.resolve(fakeBitmap()) : new Promise(() => {})),
+      })
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(STONE.low[0])
+      })
+      context.clearRect.mockClear()
+
+      controller.setVariant(FJORD)
+      flushFrames()
+
+      expect(context.clearRect).not.toHaveBeenCalled()
     })
 
     test('closes the cached hi-res bitmaps of the old colour', async () => {
