@@ -131,9 +131,13 @@ export function ExportTray(props: ExportTrayProps) {
         </Button>
       )}
       {view.kind === 'timed-out' && (
-        <Button className="self-start" onClick={props.onRetryPolling}>
-          Retry
-        </Button>
+        // The job may still be running on the server: Cancel stops it there too.
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={props.onRetryPolling}>Retry</Button>
+          <Button variant="outline" onClick={props.onCancel} disabled={props.cancelling}>
+            Cancel
+          </Button>
+        </div>
       )}
       {view.kind === 'ready' && (
         <Button className="self-start" onClick={props.onDownload}>

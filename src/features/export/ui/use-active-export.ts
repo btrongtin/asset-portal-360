@@ -24,6 +24,9 @@ export function useActiveExport() {
 
   const cancel = useMutation({
     mutationFn: (exportId: string) => cancelExport(exportId),
+    // Send it even when the browser reports offline: a failure shows a message, a paused
+    // mutation would only leave Cancel disabled with nothing said.
+    networkMode: 'always',
     // Show "Export cancelled." now instead of at the next poll.
     onSuccess: (_, exportId) => queryClient.invalidateQueries({ queryKey: exportJobQueryKey(exportId) }),
   })
