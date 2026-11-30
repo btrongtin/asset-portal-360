@@ -6,18 +6,21 @@
  *   npm run render:frames -- [--samples 256] [--mode pathtrace|raster]
  *                            [--variants stone,fjord] [--frames 0,18] [--force]
  *
- * Frames that already exist are skipped unless --force is given, so an
- * interrupted run can be resumed. The manifest is written from the files on disk
- * once every frame exists.
+ * Each finished frame is recorded with its samples and mode (.cache/render-record.json).
+ * A rerun skips frames on disk recorded with the same settings, so an interrupted
+ * run resumes; --force renders the requested frames anyway. The manifest is written
+ * from the files on disk once every frame exists and all share one set of settings.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import sharp from 'sharp'
 import { FRAME_DIMENSIONS, FRAME_SIZES, type FrameSize, type FramesManifest } from '../../src/domain/frame-size.ts'
+import { RENDER_RECORD_FILE } from './paths.ts'
 import { callRenderApi, dataUrlToBuffer, openRenderBrowser } from './render-browser.ts'
+import { commonSettings, type FrameSettings, framesToRender, recordKey, type RenderRecord } from './render-record.ts'
 import type { RenderMode } from './scene.ts'
 import { FRAME_COUNT } from './turntable.ts'
 import { VARIANTS, type VariantId } from './variants.ts'
@@ -51,12 +54,11 @@ function options() {
   })
   const mode = PHOTO_MODES.find((candidate) => candidate === values.mode)
   if (!mode) throw new Error(`--mode must be one of ${PHOTO_MODES.join(', ')}`)
-  const allFrames = Array.from({ length: FRAME_COUNT }, (_, index) => index)
   return {
     samples: Number(values.samples),
     mode,
     variants: parseList(values.variants, VARIANTS.map((v) => v.id), (id) => id as VariantId),
-    frames: parseList(values.frames, allFrames, Number),
+    frames: parseList(values.frames, ALL_FRAMES, Number),
     force: values.force,
   }
 }
@@ -72,12 +74,24 @@ async function writeFrame(png: Buffer, variant: VariantId, index: number): Promi
   }
 }
 
+function isOnDisk(variant: VariantId, index: number): boolean {
+  return FRAME_SIZES.every((size) => existsSync(framePath(variant, size, index)))
+}
+
+const ALL_FRAMES = Array.from({ length: FRAME_COUNT }, (_, index) => index)
+
 function isComplete(): boolean {
-  return VARIANTS.every((variant) =>
-    FRAME_SIZES.every((size) =>
-      Array.from({ length: FRAME_COUNT }, (_, index) => framePath(variant.id, size, index)).every(existsSync),
-    ),
-  )
+  return VARIANTS.every((variant) => ALL_FRAMES.every((index) => isOnDisk(variant.id, index)))
+}
+
+async function readRecord(): Promise<RenderRecord> {
+  if (!existsSync(RENDER_RECORD_FILE)) return {}
+  return JSON.parse(await readFile(RENDER_RECORD_FILE, 'utf8')) as RenderRecord
+}
+
+async function saveRecord(record: RenderRecord): Promise<void> {
+  await writeFile(RENDER_RECORD_FILE, `${JSON.stringify(record, null, 2)}
+`)
 }
 
 async function writeManifest(): Promise<void> {
@@ -103,13 +117,15 @@ function formatDuration(ms: number): string {
 
 async function main(): Promise<void> {
   const { samples, mode, variants, frames, force } = options()
+  const settings: FrameSettings = { samples, mode }
+  const record = await readRecord()
   const renderer = await openRenderBrowser()
   console.log(`GPU: ${renderer.gpuName}`)
   console.log(`mode ${mode}, ${samples} samples, variants ${variants.join('/')}, ${frames.length} frames each`)
 
   try {
     for (const variant of variants) {
-      const todo = frames.filter((index) => force || !FRAME_SIZES.every((size) => existsSync(framePath(variant, size, index))))
+      const todo = framesToRender(frames, variant, settings, record, { force, onDisk: (index) => isOnDisk(variant, index) })
       if (todo.length === 0) continue
       await callRenderApi(renderer.page, 'init', { variant, width: 1600, height: 1000, mode })
       const started = Date.now()
@@ -117,6 +133,8 @@ async function main(): Promise<void> {
         const frameStarted = Date.now()
         const png = dataUrlToBuffer(await callRenderApi(renderer.page, 'renderFrame', index, samples))
         await writeFrame(png, variant, index)
+        record[recordKey(variant, index)] = settings
+        await saveRecord(record)
         const eta = ((Date.now() - started) / (done + 1)) * (todo.length - done - 1)
         console.log(`${variant} frame ${index}: ${formatDuration(Date.now() - frameStarted)} (${done + 1}/${todo.length}, ~${formatDuration(eta)} left)`)
       }
@@ -125,8 +143,18 @@ async function main(): Promise<void> {
     await renderer.close()
   }
 
-  if (isComplete()) await writeManifest()
-  else console.log('Not every frame exists yet; manifest not written.')
+  if (!isComplete()) {
+    console.log('Not every frame exists yet; manifest not written.')
+    return
+  }
+  const shared = commonSettings(record, VARIANTS.flatMap((variant) => ALL_FRAMES.map((index) => recordKey(variant.id, index))))
+  if (!shared) {
+    console.error('Frames were rendered with different settings; manifest not written. Re-render with --force.')
+    process.exitCode = 1
+    return
+  }
+  await writeManifest()
+  console.log(`all ${ALL_FRAMES.length * VARIANTS.length} frames: ${shared.mode}, ${shared.samples} samples`)
 }
 
 await main()
