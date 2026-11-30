@@ -44,8 +44,11 @@ test('shows percent, size and time left while downloading', async ({ page }) => 
   await readyExport(page)
   await clickDownload(page)
 
-  await expect(tray(page).getByText(/^\d+% of 11\.6 MB, about \d+ s left$/)).toBeVisible({ timeout: 30_000 })
-  await expect(tray(page).getByText(/^\d+(\.\d)? [KM]B downloaded at \d+(\.\d)? KB\/s$/)).toBeVisible()
+  // The time left reads like formatDuration: `20 s`, `1 min 5 s`, `2 min` (a busy machine streams slower).
+  await expect(tray(page).getByText(/^\d+% of 11\.6 MB, about (\d+ min( \d+ s)?|\d+ s) left$/)).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(tray(page).getByText(/^\d+(\.\d)? [KM]B downloaded at \d+(\.\d)? [KM]?B\/s$/)).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('Downloading.')
   await tray(page).getByRole('button', { name: 'Cancel' }).click()
 })
@@ -104,6 +107,34 @@ for (const { name, label, reason } of RESTARTS) {
     expect(requests[2]).toMatchObject({ status: '200', range: '' })
   })
 }
+
+test('retries while online, then pauses and resumes on demand', async ({ page }) => {
+  await setSpeed(page, 'Download speed', 'Slow')
+  await readyExport(page, 'Web — WebP 800px')
+  const { saved } = await startDownload(page)
+  await expect.poll(() => downloadedPercent(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(3)
+
+  // The server fails while the network stays up: automatic retries with backoff, then a pause.
+  await setSwitch(page, 'File requests fail (server error)', true)
+  await expect(tray(page).getByText('Retrying… (attempt 1 of 3)')).toBeVisible()
+  await expect(tray(page).getByText('Retrying… (attempt 3 of 3)')).toBeVisible({ timeout: 10_000 })
+  const paused = tray(page).getByText(/^Download paused at \d+%\.$/)
+  await expect(paused).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('status')).toHaveText(/^Download paused at \d+%\.$/)
+
+  await setSwitch(page, 'File requests fail (server error)', false)
+  await setSpeed(page, 'Download speed', 'Fast')
+  await tray(page).getByRole('button', { name: 'Resume download' }).click()
+  const entries = await zipEntries(await saved)
+  expect(entries).toHaveLength(FRAMES)
+  expect(entries).toContain(FIRST_FRAME)
+
+  const requests = await fileRequests(page)
+  expect(requests.filter((row) => row.status === '503')).toHaveLength(3)
+  const last = requests.at(-1)
+  expect(last?.status).toBe('206')
+  expect(last?.range).toMatch(/^bytes=\d+-$/)
+})
 
 test('cancel during download stops the transfer', async ({ page }) => {
   await setSpeed(page, 'Download speed', 'Slow')

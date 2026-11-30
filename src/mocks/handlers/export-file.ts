@@ -30,6 +30,14 @@ export function exportFileHandlers(ctx: MockServerContext): RequestHandler[] {
       '/api/exports/:id/file',
       logged(ctx, async ({ request, params }, trackBytes) => {
         if (ctx.control.network.get().down) return HttpResponse.error()
+        const failing = () => ctx.control.settings.get().failFileRequests
+        if (failing()) {
+          return errorResponse(503, {
+            code: 'server_error',
+            message: 'The file server is unavailable.',
+            stage: 'download',
+          })
+        }
         const id = String(params.id)
         const job = db.getJob(id)
         if (!job) {
@@ -58,7 +66,8 @@ export function exportFileHandlers(ctx: MockServerContext): RequestHandler[] {
           start,
           read: body.read,
           bytesPerSecond: () => DOWNLOAD_BYTES_PER_SECOND[ctx.control.settings.get().downloadSpeed],
-          isNetworkDown: () => ctx.control.network.get().down,
+          // "File requests fail" breaks a running transfer too, while the network stays up.
+          isNetworkDown: () => ctx.control.network.get().down || failing(),
           onBytes: (sent) => {
             reportBytes(sent)
             // "File changes mid-download": a new version is published while this one is on its way.

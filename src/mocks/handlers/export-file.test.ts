@@ -148,6 +148,33 @@ test('the file request fails at network level while the simulated network is dow
   expect(log.entries.get()[0]).toMatchObject({ url: `/api/exports/${id}/file`, status: 'network-error' })
 })
 
+test('with "file requests fail" on, the file endpoint answers 503', async () => {
+  const { id } = await readyExport()
+  control.settings.set((s) => ({ ...s, failFileRequests: true }))
+  const response = await api(`/api/exports/${id}/file`, { headers: { Range: 'bytes=500-', 'If-Range': `"${id}-v0"` } })
+  expect(response.status).toBe(503)
+  expect(await response.json()).toMatchObject({ error: { stage: 'download' } })
+})
+
+test('a running transfer breaks where it is when file requests start failing', async () => {
+  const { id, size } = await readyExport()
+  control.settings.set((s) => ({ ...s, downloadSpeed: 'slow' }))
+  const response = await api(`/api/exports/${id}/file`)
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader()
+  let received = (await reader.read()).value?.length ?? 0
+  control.settings.set((s) => ({ ...s, failFileRequests: true }))
+  await expect(
+    (async () => {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) return
+        received += value.length
+      }
+    })(),
+  ).rejects.toThrow()
+  expect(received).toBeLessThan(size)
+})
+
 test('logs range headers and streamed bytes', async () => {
   const { id, size } = await readyExport()
   const response = await api(`/api/exports/${id}/file`, { headers: { Range: 'bytes=500-', 'If-Range': `"${id}-v0"` } })

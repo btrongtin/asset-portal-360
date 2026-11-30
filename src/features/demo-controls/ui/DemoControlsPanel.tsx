@@ -19,13 +19,17 @@ const SPEEDS: { value: Speed; label: string }[] = [
   { value: 'fast', label: 'Fast' },
 ]
 
-type Switch = keyof Pick<DemoSettings, 'failNextPackaging' | 'ignoreRange' | 'fileChangesMidDownload' | 'failSomeFrames'>
+type Switch = keyof Pick<
+  DemoSettings,
+  'failNextPackaging' | 'ignoreRange' | 'fileChangesMidDownload' | 'failSomeFrames' | 'failFileRequests'
+>
 
 const SWITCHES: { key: Switch; label: string }[] = [
   { key: 'failNextPackaging', label: 'Fail next packaging' },
   { key: 'ignoreRange', label: 'Server ignores Range' },
   { key: 'fileChangesMidDownload', label: 'File changes mid-download' },
   { key: 'failSomeFrames', label: 'Fail some frames' },
+  { key: 'failFileRequests', label: 'File requests fail (server error)' },
 ]
 
 function SpeedPicker(props: { label: string; caption: string; value: Speed; onChange: (speed: Speed) => void }) {

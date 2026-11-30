@@ -73,6 +73,7 @@ test('server switches write the demo settings', () => {
     ['Server ignores Range', 'ignoreRange'],
     ['File changes mid-download', 'fileChangesMidDownload'],
     ['Fail some frames', 'failSomeFrames'],
+    ['File requests fail (server error)', 'failFileRequests'],
   ] as const
   for (const [label, key] of switches) {
     const box = within(panel).getByRole('checkbox', { name: label })

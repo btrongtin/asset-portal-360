@@ -35,6 +35,7 @@ test('settings saved before "file changes mid-download" existed keep their value
     ignoreRange: true,
     failSomeFrames: false,
     fileChangesMidDownload: false,
+    failFileRequests: false,
   })
 })
 

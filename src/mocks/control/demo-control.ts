@@ -22,6 +22,8 @@ export interface DemoSettings {
   failSomeFrames: boolean
   /** The export file gets a new version (ETag) during every transfer, so no resume can match it. */
   fileChangesMidDownload: boolean
+  /** The file endpoint answers 503 and a running transfer breaks, while the network stays up. */
+  failFileRequests: boolean
 }
 
 export const DEFAULT_DEMO_SETTINGS: DemoSettings = {
@@ -31,6 +33,7 @@ export const DEFAULT_DEMO_SETTINGS: DemoSettings = {
   ignoreRange: false,
   failSomeFrames: false,
   fileChangesMidDownload: false,
+  failFileRequests: false,
 }
 
 /** Server and network behaviour the Demo controls panel can change. */
@@ -54,22 +57,29 @@ function isSpeed(value: unknown): value is Speed {
   return SPEEDS.includes(value as Speed)
 }
 
+type Switch = Exclude<keyof DemoSettings, 'downloadSpeed' | 'packagingSpeed'>
+
+const SWITCHES: readonly Switch[] = [
+  'failNextPackaging',
+  'ignoreRange',
+  'failSomeFrames',
+  'fileChangesMidDownload',
+  'failFileRequests',
+]
+
 function loadSettings(storage: KeyValueStorage): DemoSettings {
   const stored = readJson<Partial<Record<keyof DemoSettings, unknown>> | null>(storage, SETTINGS_KEY, null)
   if (typeof stored !== 'object' || stored === null) return DEFAULT_DEMO_SETTINGS
-  // A switch added after the settings were saved starts at its default.
-  const { downloadSpeed, packagingSpeed, failNextPackaging, ignoreRange, failSomeFrames } = stored
-  const fileChangesMidDownload = stored.fileChangesMidDownload ?? DEFAULT_DEMO_SETTINGS.fileChangesMidDownload
-  const valid =
-    isSpeed(downloadSpeed) &&
-    isSpeed(packagingSpeed) &&
-    typeof failNextPackaging === 'boolean' &&
-    typeof ignoreRange === 'boolean' &&
-    typeof failSomeFrames === 'boolean' &&
-    typeof fileChangesMidDownload === 'boolean'
-  return valid
-    ? { downloadSpeed, packagingSpeed, failNextPackaging, ignoreRange, failSomeFrames, fileChangesMidDownload }
-    : DEFAULT_DEMO_SETTINGS
+  const { downloadSpeed, packagingSpeed } = stored
+  if (!isSpeed(downloadSpeed) || !isSpeed(packagingSpeed)) return DEFAULT_DEMO_SETTINGS
+  const settings: DemoSettings = { ...DEFAULT_DEMO_SETTINGS, downloadSpeed, packagingSpeed }
+  for (const key of SWITCHES) {
+    // A switch added after the settings were saved starts at its default.
+    const value = stored[key] ?? DEFAULT_DEMO_SETTINGS[key]
+    if (typeof value !== 'boolean') return DEFAULT_DEMO_SETTINGS
+    settings[key] = value
+  }
+  return settings
 }
 
 export function createDemoControl(storage: KeyValueStorage): DemoControl {
