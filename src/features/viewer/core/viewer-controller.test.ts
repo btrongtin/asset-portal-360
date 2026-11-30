@@ -35,7 +35,44 @@ function press(canvas: HTMLCanvasElement, key: string): void {
   canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
 }
 
+/** Mocked clock read by the controller through performance.now(). */
+let now = 0
+
+function pointer(canvas: HTMLCanvasElement, type: string, clientX: number, init: PointerEventInit = {}): void {
+  canvas.dispatchEvent(
+    new PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, clientX, bubbles: true, cancelable: true, ...init }),
+  )
+}
+
+/** A 720 px wide canvas: 10 px of drag is one frame. */
+function createWideCanvas(): HTMLCanvasElement {
+  const canvas = createCanvas()
+  Object.defineProperty(canvas, 'clientWidth', { value: 720 })
+  return canvas
+}
+
+/** Drags right 80 px in 32 ms (2.5 px/ms) and releases: frame 64, 320°. */
+function flick(canvas: HTMLCanvasElement): void {
+  now = 0
+  pointer(canvas, 'pointerdown', 100)
+  now = 16
+  pointer(canvas, 'pointermove', 140)
+  now = 32
+  pointer(canvas, 'pointermove', 180)
+  pointer(canvas, 'pointerup', 180)
+}
+
+/** Runs `count` animation frames 16 ms apart. */
+function advanceFrames(count: number): void {
+  for (let i = 0; i < count; i++) {
+    now += 16
+    flushFrames()
+  }
+}
+
 beforeEach(() => {
+  now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     const id = nextRafId++
     rafCallbacks.set(id, callback)
@@ -142,5 +179,68 @@ describe('createViewerController', () => {
     controller.rotateBy(3)
 
     expect(states.at(-1)).toEqual({ frame: 3, angle: 15, scale: 1, loaded: 2, failed: 0, total: 72 })
+  })
+
+  describe('inertia', () => {
+    test('keeps turning after a fast release, then stops', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      flick(canvas)
+      expect(canvas.getAttribute('aria-valuenow')).toBe('320')
+
+      advanceFrames(5)
+      const afterFiveFrames = canvas.getAttribute('aria-valuenow')
+      expect(afterFiveFrames).not.toBe('320')
+
+      advanceFrames(300)
+      const settled = canvas.getAttribute('aria-valuenow')
+      advanceFrames(10)
+      expect(canvas.getAttribute('aria-valuenow')).toBe(settled)
+      expect(rafCallbacks.size).toBe(0)
+    })
+
+    test('reduced motion disables inertia', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({
+        canvas,
+        frames: { low: LOW, high: HIGH },
+        label: 'Rotate',
+        fetchBitmap: fetchOnly([]),
+        reducedMotion: true,
+      })
+      flick(canvas)
+
+      advanceFrames(20)
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe('320')
+    })
+
+    test('touching again stops the spin', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      flick(canvas)
+      advanceFrames(2)
+
+      pointer(canvas, 'pointerdown', 300)
+      const caught = canvas.getAttribute('aria-valuenow')
+      advanceFrames(20)
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe(caught)
+    })
+
+    test('a cancelled pointer does not spin', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      now = 0
+      pointer(canvas, 'pointerdown', 100)
+      now = 16
+      pointer(canvas, 'pointermove', 140)
+      pointer(canvas, 'pointercancel', 140)
+      const released = canvas.getAttribute('aria-valuenow')
+
+      advanceFrames(20)
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe(released)
+    })
   })
 })

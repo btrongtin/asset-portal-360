@@ -6,6 +6,7 @@ import { wrapIndex } from '@/shared/lib/math'
 import { canvasPixelSize, fitContain } from './canvas-size'
 import { createFrameStore, type FetchBitmap, type FrameStore } from './frame-store'
 import { dragToFrameOffset, frameToAngle, nearestLoaded } from './frame-math'
+import { createVelocityTracker, INERTIA_MIN_VELOCITY, stepInertia, type VelocityTracker } from './inertia'
 import { buildPreloadOrder } from './preload-order'
 
 /** Frame URLs from the API: `low` = 800px for rotating, `high` = 1600px for zoom (M3). */
@@ -29,7 +30,7 @@ export interface ViewerControllerOptions {
   frames: ViewerFrames
   label: string
   fetchBitmap?: FetchBitmap
-  /** Disables inertia (M3). */
+  /** prefers-reduced-motion: no inertia after a flick. */
   reducedMotion?: boolean
   onState?: (state: ViewerState) => void
 }
@@ -48,10 +49,21 @@ export interface ViewerController {
  */
 const DRAG_DIRECTION = -1
 
-interface Drag {
+/** A rotation measured from where it started: the frame then, plus px moved since. */
+interface Spin {
+  startFrame: number
+  offsetX: number
+}
+
+interface Drag extends Spin {
   pointerId: number
   startX: number
-  startFrame: number
+  tracker: VelocityTracker
+}
+
+interface Inertia extends Spin {
+  velocity: number
+  lastTime: number
 }
 
 export function createViewerController({
@@ -59,13 +71,16 @@ export function createViewerController({
   frames: initialFrames,
   label,
   fetchBitmap,
+  reducedMotion = false,
   onState,
 }: ViewerControllerOptions): ViewerController {
   const context = canvas.getContext('2d')
   let frames = initialFrames
   let frame = 0
   let drag: Drag | null = null
+  let inertia: Inertia | null = null
   let rafId = 0
+  let inertiaRafId = 0
   let shownAngle: number | null = null
   let store: FrameStore = startStore()
 
@@ -122,9 +137,42 @@ export function createViewerController({
     changed()
   }
 
+  function applySpin(spin: Spin): void {
+    goTo(spin.startFrame + DRAG_DIRECTION * dragToFrameOffset(spin.offsetX, canvas.clientWidth || 1, frameCount()))
+  }
+
+  function stopInertia(): void {
+    inertia = null
+    if (inertiaRafId) cancelAnimationFrame(inertiaRafId)
+    inertiaRafId = 0
+  }
+
+  function inertiaTick(time: number): void {
+    inertiaRafId = 0
+    if (!inertia) return
+    const step = stepInertia(inertia.velocity, time - inertia.lastTime)
+    inertia.velocity = step.velocity
+    inertia.offsetX += step.deltaX
+    inertia.lastTime = time
+    applySpin(inertia)
+    if (step.done) inertia = null
+    else inertiaRafId = requestAnimationFrame(inertiaTick)
+  }
+
+  /** Lets the sofa keep turning after a flick and slow down, unless the user prefers reduced motion. */
+  function startInertia(released: Drag): void {
+    const velocity = released.tracker.velocity()
+    if (reducedMotion || Math.abs(velocity) < INERTIA_MIN_VELOCITY) return
+    inertia = { startFrame: released.startFrame, offsetX: released.offsetX, velocity, lastTime: performance.now() }
+    inertiaRafId = requestAnimationFrame(inertiaTick)
+  }
+
   function onPointerDown(event: PointerEvent): void {
     if (!event.isPrimary || event.button !== 0) return
-    drag = { pointerId: event.pointerId, startX: event.clientX, startFrame: frame }
+    stopInertia()
+    const tracker = createVelocityTracker()
+    tracker.add(event.clientX, performance.now())
+    drag = { pointerId: event.pointerId, startX: event.clientX, startFrame: frame, offsetX: 0, tracker }
     try {
       canvas.setPointerCapture(event.pointerId)
     } catch {
@@ -134,13 +182,20 @@ export function createViewerController({
 
   function onPointerMove(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.pointerId) return
-    const offset = dragToFrameOffset(event.clientX - drag.startX, canvas.clientWidth || 1, frameCount())
-    goTo(drag.startFrame + DRAG_DIRECTION * offset)
+    drag.tracker.add(event.clientX, performance.now())
+    drag.offsetX = event.clientX - drag.startX
+    applySpin(drag)
   }
 
   function onPointerEnd(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.pointerId) return
+    const released = drag
     drag = null
+    // A cancelled pointer was taken over by the browser (e.g. a scroll): no flick to continue.
+    if (event.type === 'pointerup') {
+      released.tracker.add(event.clientX, performance.now())
+      startInertia(released)
+    }
     try {
       canvas.releasePointerCapture(event.pointerId)
     } catch {
@@ -205,6 +260,7 @@ export function createViewerController({
       resizeObserver.disconnect()
       if (rafId) cancelAnimationFrame(rafId)
       rafId = 0
+      stopInertia()
       store.dispose()
     },
   }
