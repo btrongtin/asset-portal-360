@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { useProduct } from '@/features/viewer/api/use-product'
+import { ProductViewer } from '@/features/viewer/ui/ProductViewer'
 
 const PORTAL_NAME = 'Lumenfold Portal'
 const PRODUCT_ID = 'wrenmoor-sofa'
@@ -49,6 +50,7 @@ function ProductTitle({ brand, name }: { brand?: string; name?: string }) {
 export function App() {
   const { data: product, isError, refetch } = useProduct(PRODUCT_ID)
   const crumbs = product ? [PORTAL_NAME, product.brand, product.name] : [PORTAL_NAME]
+  const variant = product?.variants[0]
 
   return (
     <div className="min-h-dvh bg-background">
@@ -58,7 +60,9 @@ export function App() {
 
       <main className="mx-auto grid max-w-(--container) gap-6 px-(--gutter) py-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 lg:py-10">
         <section aria-label="360 view" className="min-w-0">
-          <div className="stage aspect-16/10 w-full rounded-card border shadow-card" />
+          <div className="stage aspect-16/10 w-full overflow-hidden rounded-card border shadow-card">
+            {product && variant && <ProductViewer variant={variant} productName={product.name} />}
+          </div>
         </section>
 
         <aside className="flex min-w-0 flex-col gap-6">

@@ -2,7 +2,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw/http'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createHandlers } from '@/mocks/handlers'
 import { createMockNetwork, type MockNetwork } from '@/mocks/network'
 import { errorResponse } from '@/mocks/server/responses'
@@ -24,8 +24,23 @@ async function renderApp(handlers = createHandlers({ storage: createMemoryStorag
   )
 }
 
+beforeEach(() => {
+  // Browser APIs the viewer uses that jsdom lacks; the viewer itself is tested in viewer-controller.test.ts.
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+})
+
 afterEach(async () => {
   cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   await network?.disable()
   network = null
 })
