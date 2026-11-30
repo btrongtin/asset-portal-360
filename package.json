@@ -12,7 +12,8 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "render:assets": "node tools/render/fetch-assets.ts && node tools/render/make-variant-textures.ts",
-    "render:check": "node tools/render/check-centering.ts"
+    "render:check": "node tools/render/check-centering.ts",
+    "render:frames": "node tools/render/render-frames.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
