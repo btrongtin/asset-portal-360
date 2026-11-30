@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest'
 import type { FetchBitmap } from './frame-store'
 import { createViewerController, type ViewerController, type ViewerState } from './viewer-controller'
 
@@ -9,6 +9,8 @@ const HIGH = Array.from({ length: 72 }, (_, i) => `/f/1600/frame-${i}.webp`)
 let rafCallbacks = new Map<number, FrameRequestCallback>()
 let nextRafId = 1
 let controller: ViewerController | null = null
+let context: { clearRect: Mock; drawImage: Mock }
+let resizeObservers: Array<{ callback: ResizeObserverCallback; disconnect: Mock }> = []
 
 function flushFrames(): void {
   const callbacks = [...rafCallbacks.values()]
@@ -16,8 +18,32 @@ function flushFrames(): void {
   for (const callback of callbacks) callback(performance.now())
 }
 
-function fakeBitmap(): ImageBitmap {
-  return { width: 800, height: 500, close: vi.fn() } as unknown as ImageBitmap
+function fakeBitmap(width = 800, height = 500): ImageBitmap {
+  return { width, height, close: vi.fn() } as unknown as ImageBitmap
+}
+
+interface PendingFetch {
+  url: string
+  signal: AbortSignal
+  resolve: (bitmap: ImageBitmap) => void
+}
+
+/** Every fetch stays pending until the test resolves it. */
+function controllableFetch() {
+  const pending: PendingFetch[] = []
+  const fetchBitmap: FetchBitmap = (url, signal) =>
+    new Promise<ImageBitmap>((resolve) => pending.push({ url, signal, resolve }))
+  const find = (url: string) => pending.find((request) => request.url === url)
+  return {
+    fetchBitmap,
+    urls: () => pending.map((request) => request.url),
+    find,
+    resolve(url: string, bitmap: ImageBitmap) {
+      const request = find(url)
+      if (!request) throw new Error(`no request for ${url}`)
+      request.resolve(bitmap)
+    },
+  }
 }
 
 /** Resolves only the frames in `ready`; the rest stay in flight. */
@@ -44,11 +70,35 @@ function pointer(canvas: HTMLCanvasElement, type: string, clientX: number, init:
   )
 }
 
-/** A 720 px wide canvas: 10 px of drag is one frame. */
+/** A 720 × 450 CSS px canvas: 10 px of drag is one frame. */
 function createWideCanvas(): HTMLCanvasElement {
   const canvas = createCanvas()
   Object.defineProperty(canvas, 'clientWidth', { value: 720 })
+  Object.defineProperty(canvas, 'clientHeight', { value: 450 })
   return canvas
+}
+
+/** A canvas whose backing store is `width` × 5/8 `width` device px. */
+function canvasOfWidth(width: number): HTMLCanvasElement {
+  const canvas = createWideCanvas()
+  canvas.width = width
+  canvas.height = (width * 5) / 8
+  return canvas
+}
+
+function wheel(canvas: HTMLCanvasElement, deltaY: number, clientX = 360, clientY = 225): WheelEvent {
+  const event = new WheelEvent('wheel', { deltaY, clientX, clientY, bubbles: true, cancelable: true })
+  canvas.dispatchEvent(event)
+  return event
+}
+
+/** The source rect (sx, sy, sw, sh) of the last drawImage call. */
+function lastSourceRect(): number[] {
+  return context.drawImage.mock.calls.at(-1)?.slice(1, 5) ?? []
+}
+
+function useFakeTimeouts(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 }
 
 /** Drags right 80 px in 32 ms (2.5 px/ms) and releases: frame 64, 320°. */
@@ -79,20 +129,23 @@ beforeEach(() => {
     return id
   })
   vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => rafCallbacks.delete(id)))
+  resizeObservers = []
   vi.stubGlobal(
     'ResizeObserver',
     class {
       observe = vi.fn()
       disconnect = vi.fn()
+      constructor(callback: ResizeObserverCallback) {
+        resizeObservers.push({ callback, disconnect: this.disconnect })
+      }
     },
   )
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-    clearRect: vi.fn(),
-    drawImage: vi.fn(),
-  } as unknown as CanvasRenderingContext2D)
+  context = { clearRect: vi.fn(), drawImage: vi.fn() }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   controller?.dispose()
   controller = null
   document.body.replaceChildren()
@@ -129,6 +182,7 @@ describe('createViewerController', () => {
     expect(pairs(removed.mock.calls)).toEqual(expect.arrayContaining(pairs(added.mock.calls)))
     expect(removed.mock.calls).toHaveLength(added.mock.calls.length)
     expect(cancelAnimationFrame).toHaveBeenCalled()
+    expect(resizeObservers[0].disconnect).toHaveBeenCalled()
   })
 
   test('ArrowRight advances 5 degrees and updates aria-valuenow', () => {
@@ -241,6 +295,297 @@ describe('createViewerController', () => {
       advanceFrames(20)
 
       expect(canvas.getAttribute('aria-valuenow')).toBe(released)
+    })
+  })
+
+  describe('keyboard', () => {
+    test('ArrowUp and ArrowDown step like Right and Left', () => {
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+
+      press(canvas, 'ArrowUp')
+      expect(canvas.getAttribute('aria-valuenow')).toBe('5')
+      press(canvas, 'ArrowDown')
+      press(canvas, 'ArrowDown')
+      expect(canvas.getAttribute('aria-valuenow')).toBe('355')
+    })
+
+    test('Home and End jump to the first and last angle', () => {
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+
+      press(canvas, 'End')
+      expect(canvas.getAttribute('aria-valuenow')).toBe('355')
+      press(canvas, 'Home')
+      expect(canvas.getAttribute('aria-valuenow')).toBe('0')
+    })
+
+    test('+, = and - zoom by 1.5 around the centre', () => {
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+
+      press(canvas, '+')
+      expect(canvas.dataset.scale).toBe('1.5')
+      press(canvas, '=')
+      expect(canvas.dataset.scale).toBe('2.25')
+      press(canvas, '-')
+      press(canvas, '-')
+      expect(canvas.dataset.scale).toBe('1')
+    })
+  })
+
+  describe('pointer wiring', () => {
+    test('ignores buttons other than the main one', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+
+      pointer(canvas, 'pointerdown', 100, { button: 2 })
+      pointer(canvas, 'pointermove', 200)
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe('0')
+    })
+
+    test('pointercancel ends the drag', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      pointer(canvas, 'pointerdown', 100)
+      pointer(canvas, 'pointermove', 120)
+      pointer(canvas, 'pointercancel', 120)
+
+      pointer(canvas, 'pointermove', 300)
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe('350')
+    })
+
+    test('dragging still works when pointer capture throws', () => {
+      const canvas = createWideCanvas()
+      canvas.setPointerCapture = () => {
+        throw new DOMException('gone', 'NotFoundError')
+      }
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      const uncaught: ErrorEvent[] = []
+      const onError = (event: ErrorEvent) => {
+        event.preventDefault()
+        uncaught.push(event)
+      }
+      window.addEventListener('error', onError)
+
+      pointer(canvas, 'pointerdown', 100)
+      pointer(canvas, 'pointermove', 130)
+      window.removeEventListener('error', onError)
+
+      expect(uncaught).toEqual([])
+      expect(canvas.getAttribute('aria-valuenow')).toBe('345')
+    })
+
+    test('a second finger pinches instead of rotating', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      const touch = { pointerType: 'touch', clientY: 225 }
+      pointer(canvas, 'pointerdown', 260, { ...touch, pointerId: 1 })
+      pointer(canvas, 'pointerdown', 460, { ...touch, pointerId: 2, isPrimary: false })
+
+      pointer(canvas, 'pointermove', 660, { ...touch, pointerId: 2, isPrimary: false })
+
+      expect(canvas.dataset.scale).toBe('2')
+      expect(canvas.getAttribute('aria-valuenow')).toBe('0')
+    })
+
+    test('dragging while zoomed pans instead of rotating', async () => {
+      const canvas = canvasOfWidth(720)
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([0]) })
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(LOW[0])
+      })
+      controller.zoomIn()
+      controller.zoomIn()
+      flushFrames()
+      const [centredX] = lastSourceRect()
+
+      pointer(canvas, 'pointerdown', 400)
+      pointer(canvas, 'pointermove', 310)
+      flushFrames()
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe('0')
+      // 90 CSS px of a 720 px wide image at 2.25× moves the view 1/8 of the visible width.
+      expect(lastSourceRect()[0]).toBeCloseTo(centredX + 800 / 2.25 / 8)
+    })
+  })
+
+  describe('zoom', () => {
+    test('touch-action switches to none while zoomed', () => {
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+
+      controller.zoomIn()
+      expect(canvas.dataset.scale).toBe('1.5')
+      expect(canvas.style.touchAction).toBe('none')
+
+      controller.zoomOut()
+      expect(canvas.dataset.scale).toBe('1')
+      expect(canvas.style.touchAction).toBe('pan-y')
+    })
+
+    test('draws only the zoomed part of the frame', async () => {
+      const canvas = canvasOfWidth(800)
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([0]) })
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(LOW[0])
+      })
+
+      controller.zoomIn()
+      flushFrames()
+
+      const [, sx, sy, sw, sh, dx, dy, dw, dh] = context.drawImage.mock.calls.at(-1) ?? []
+      expect([sx, sy, sw, sh].map((v: number) => Math.round(v))).toEqual([133, 83, 533, 333])
+      expect([dx, dy, dw, dh]).toEqual([0, 0, 800, 500])
+    })
+
+    test('wheel zooms around the pointer and keeps the page from scrolling', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+
+      const event = wheel(canvas, -500)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(Number(canvas.dataset.scale)).toBeCloseTo(Math.E)
+    })
+
+    test('wheel at 1x still does not scroll the page', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+
+      expect(wheel(canvas, 300).defaultPrevented).toBe(true)
+      expect(canvas.dataset.scale).toBe('1')
+    })
+
+    test('reports the scale through onState', () => {
+      const canvas = createCanvas()
+      const states: ViewerState[] = []
+      controller = createViewerController({
+        canvas,
+        frames: { low: LOW, high: HIGH },
+        label: 'Rotate',
+        fetchBitmap: fetchOnly([]),
+        onState: (state) => states.push(state),
+      })
+
+      controller.zoomIn()
+
+      expect(states.at(-1)?.scale).toBe(1.5)
+    })
+  })
+
+  describe('hi-res frames', () => {
+    test('loads the 1600px frame after 200 ms idle on a wide canvas', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: canvasOfWidth(1920), frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      controller.rotateBy(3)
+
+      await vi.advanceTimersByTimeAsync(199)
+      expect(net.urls()).not.toContain(HIGH[3])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(net.urls()).toContain(HIGH[3])
+    })
+
+    test('does not load hi-res on a narrow canvas at 1x', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: canvasOfWidth(780), frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(net.urls().filter((url) => url.includes('/1600/'))).toEqual([])
+    })
+
+    test('zooming loads the hi-res frame at once, even on a narrow canvas', () => {
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: canvasOfWidth(780), frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+
+      controller.zoomIn()
+
+      expect(net.urls()).toContain(HIGH[0])
+    })
+
+    test('aborts the hi-res request when the frame changes', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: canvasOfWidth(1920), frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      await vi.advanceTimersByTimeAsync(200)
+      const request = net.find(HIGH[0])
+      expect(request?.signal.aborted).toBe(false)
+
+      controller.rotateBy(1)
+
+      expect(request?.signal.aborted).toBe(true)
+    })
+
+    test('draws the 1600px bitmap of the current frame once it arrives', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      const canvas = canvasOfWidth(1920)
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      await vi.advanceTimersByTimeAsync(200)
+
+      net.resolve(HIGH[0], fakeBitmap(1600, 1000))
+      await vi.advanceTimersByTimeAsync(0)
+      flushFrames()
+
+      expect(canvas.dataset.drawnSrc).toBe(HIGH[0])
+    })
+
+    test('evicted hi-res bitmaps are closed', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: canvasOfWidth(1920), frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      const bitmaps: ImageBitmap[] = []
+      for (let i = 0; i < 7; i++) {
+        if (i > 0) controller.rotateBy(1)
+        await vi.advanceTimersByTimeAsync(200)
+        const bitmap = fakeBitmap(1600, 1000)
+        bitmaps.push(bitmap)
+        net.resolve(HIGH[i], bitmap)
+        await vi.advanceTimersByTimeAsync(0)
+      }
+
+      const closed = bitmaps.filter((bitmap) => vi.mocked(bitmap.close).mock.calls.length > 0)
+      expect(closed).toEqual([bitmaps[0]])
+    })
+
+    test('dispose closes cached hi-res bitmaps', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: canvasOfWidth(1920), frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      await vi.advanceTimersByTimeAsync(200)
+      const bitmap = fakeBitmap(1600, 1000)
+      net.resolve(HIGH[0], bitmap)
+      await vi.advanceTimersByTimeAsync(0)
+
+      controller.dispose()
+      controller = null
+
+      expect(bitmap.close).toHaveBeenCalled()
+    })
+  })
+
+  describe('resize', () => {
+    test('redraws in the same task so the cleared canvas never shows', async () => {
+      vi.stubGlobal('devicePixelRatio', 1)
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([0]) })
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(LOW[0])
+      })
+      context.drawImage.mockClear()
+
+      resizeObservers[0].callback([{ contentRect: { width: 500, height: 300 } } as ResizeObserverEntry], {} as ResizeObserver)
+
+      expect(canvas.width).toBe(500)
+      expect(context.drawImage).toHaveBeenCalledTimes(1)
     })
   })
 })
