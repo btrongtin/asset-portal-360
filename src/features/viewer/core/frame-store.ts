@@ -1,7 +1,9 @@
-import { runWithConcurrency } from '@/shared/lib/async'
+import { backoffDelay, runWithConcurrency, sleep } from '@/shared/lib/async'
 
 export const PRELOAD_CONCURRENCY = 6
 export const FRAME_RETRIES = 2
+/** First retry waits this long, the next one twice as long, so a brief drop in signal can pass. */
+export const FRAME_RETRY_BASE_MS = 500
 
 export type FetchBitmap = (url: string, signal: AbortSignal) => Promise<ImageBitmap>
 
@@ -52,6 +54,7 @@ export function createFrameStore({
   async function load(index: number): Promise<void> {
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
+        if (attempt > 0) await sleep(backoffDelay(attempt, FRAME_RETRY_BASE_MS), signal)
         const bitmap = await fetchBitmap(urls[index], signal)
         if (signal.aborted) {
           bitmap.close()

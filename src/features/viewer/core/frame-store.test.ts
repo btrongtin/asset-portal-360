@@ -9,11 +9,14 @@ function fakeBitmap(): ImageBitmap {
   return { close: vi.fn() } as unknown as ImageBitmap
 }
 
-/** Resolves once `loaded + failed` reaches `total`. */
+/** Resolves once `loaded + failed` reaches `total` (retries back off for up to 1.5 s). */
 function settled(store: { loaded: number; failed: number; total: number }): Promise<void> {
-  return vi.waitFor(() => {
-    if (store.loaded + store.failed < store.total) throw new Error('still loading')
-  })
+  return vi.waitFor(
+    () => {
+      if (store.loaded + store.failed < store.total) throw new Error('still loading')
+    },
+    { timeout: 5000 },
+  )
 }
 
 describe('createFrameStore', () => {
@@ -65,6 +68,53 @@ describe('createFrameStore', () => {
     expect(store.get(5)).toBeUndefined()
     expect(store.failed).toBe(1)
     expect(store.loaded).toBe(71)
+  })
+
+  test('waits before each retry so a short network drop does not use them all up', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      const fetchBitmap: FetchBitmap = async () => {
+        calls++
+        throw new Error('offline')
+      }
+      const store = createFrameStore({ urls: URLS.slice(0, 1), fetchBitmap })
+      store.start([0])
+
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls).toBe(1)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(calls).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toBe(2)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(calls).toBe(3)
+      expect(store.failed).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('dispose during a retry wait stops the retries', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      const fetchBitmap: FetchBitmap = async () => {
+        calls++
+        throw new Error('offline')
+      }
+      const store = createFrameStore({ urls: URLS.slice(0, 1), fetchBitmap })
+      store.start([0])
+      await vi.advanceTimersByTimeAsync(0)
+
+      store.dispose()
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(calls).toBe(1)
+      expect(store.failed).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('a frame that fails once is loaded on retry', async () => {
