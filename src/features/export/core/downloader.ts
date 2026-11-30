@@ -125,11 +125,19 @@ export async function openDownload(opts: {
     async readInto(into, onProgress) {
       if (!response.body) return
       const reader = response.body.getReader()
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) return
-        into.append(value)
-        onProgress(into.size)
+      // A body built in JS (the in-page mock) does not stop when fetch is aborted: stop it here.
+      const stop = () => void reader.cancel(signal.reason).catch(() => {})
+      signal.addEventListener('abort', stop, { once: true })
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          signal.throwIfAborted()
+          if (done) return
+          into.append(value)
+          onProgress(into.size)
+        }
+      } finally {
+        signal.removeEventListener('abort', stop)
       }
     },
   }

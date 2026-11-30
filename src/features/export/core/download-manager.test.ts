@@ -242,6 +242,40 @@ describe('createDownloadManager', () => {
     expect(h.manager.result()).toBeNull()
   })
 
+  test('cancel stops reading even when the body ignores the abort signal', async () => {
+    // In the browser the mock's Response is built in JS: aborting fetch does not reach its body.
+    let pulls = 0
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          pulls++
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          if (pulls > 40) controller.close()
+          else controller.enqueue(new Uint8Array(1000))
+        },
+        cancel() {
+          cancelled = true
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { headers: { 'Content-Length': '40000' } }))
+    const h = setup('any')
+    h.manager.start()
+    await vi.waitFor(() => expect(h.state().received).toBeGreaterThan(0), { timeout: 2000, interval: 2 })
+
+    h.manager.cancel()
+    const pullsAtCancel = pulls
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    vi.restoreAllMocks()
+
+    expect(cancelled).toBe(true)
+    expect(pulls).toBeLessThanOrEqual(pullsAtCancel + 1)
+    expect(h.actions.some((a) => a.type === 'completed')).toBe(false)
+    expect(h.manager.result()).toBeNull()
+  })
+
   test('cancel while waiting for the network stops waiting', async () => {
     const id = await readyExport()
     const h = setup(id, dropAfter(MB))

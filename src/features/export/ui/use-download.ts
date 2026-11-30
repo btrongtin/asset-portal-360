@@ -46,13 +46,14 @@ function createDownloadSession(exportId: string, fileName: string, connectivity:
     const etaSeconds = speed !== null && state.total !== null ? Math.max(0, state.total - state.received) / speed : null
     store.set({ state, speed, etaSeconds })
 
-    if (action.type === 'completed') {
+    // Side effects follow the state, not the action: a late 'completed' after a cancel changes nothing.
+    if (state.phase === 'completed' && previous.phase !== 'completed') {
       const file = manager.result()
       if (file) saveBlob(file, fileName)
       // Done: a reload no longer brings this export back.
       clearActiveExport(storage)
     }
-    if (action.type === 'cancelled' || action.type === 'failed') markDownloading(storage, false)
+    if (state !== previous && (state.phase === 'cancelled' || state.phase === 'failed')) markDownloading(storage, false)
   }
 
   const manager = createDownloadManager({ url: exportFileUrl(exportId), connectivity, dispatch })
