@@ -56,7 +56,8 @@ export function useExportJob(
 
   return {
     job: query.data,
-    isWaitingForNetwork: !finished && query.error instanceof NetworkError,
+    // A failed poll, or a poll TanStack paused because the browser reports offline.
+    isWaitingForNetwork: !finished && (query.error instanceof NetworkError || query.fetchStatus === 'paused'),
     isTimedOut: isTimedOut && !stopped,
     error,
     retry: () => {

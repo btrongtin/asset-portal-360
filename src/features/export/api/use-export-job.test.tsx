@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { onlineManager } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { http } from 'msw/http'
 import type { ReactNode } from 'react'
@@ -90,6 +91,25 @@ test('treats network errors while polling as transient', async () => {
   // …and picks the job up again once it is back.
   now += LONG_AFTER
   control.restoreNetwork()
+  await waitFor(() => expect(result.current.job?.status).toBe('ready'))
+  expect(result.current.isWaitingForNetwork).toBe(false)
+})
+
+test('a browser that goes offline also counts as waiting for the network', async () => {
+  const exportId = await startJob()
+  const { result } = renderHook(() => useExportJob(exportId, { intervalMs: 20 }), { wrapper })
+  now += 600
+  await waitFor(() => expect(result.current.job?.status).toBe('processing'))
+
+  try {
+    // TanStack pauses queries while the browser reports offline, so no request fails.
+    act(() => onlineManager.setOnline(false))
+    now += LONG_AFTER
+    await waitFor(() => expect(result.current.isWaitingForNetwork).toBe(true))
+    expect(result.current.job?.status).toBe('processing')
+  } finally {
+    act(() => onlineManager.setOnline(true))
+  }
   await waitFor(() => expect(result.current.job?.status).toBe('ready'))
   expect(result.current.isWaitingForNetwork).toBe(false)
 })
