@@ -32,6 +32,21 @@ export function readJson<T>(storage: KeyValueStorage, key: string, fallback: T):
   }
 }
 
+let fallback: KeyValueStorage | null = null
+
+/**
+ * localStorage, or one in-memory store for the page when the browser blocks it
+ * (privacy settings): the demo still works for one page load.
+ */
+export function browserStorage(): KeyValueStorage {
+  try {
+    return window.localStorage
+  } catch {
+    fallback ??= createMemoryStorage()
+    return fallback
+  }
+}
+
 export function writeJson(storage: KeyValueStorage, key: string, value: unknown): void {
   storage.setItem(key, JSON.stringify(value))
 }

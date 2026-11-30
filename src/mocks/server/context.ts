@@ -1,5 +1,5 @@
 import type { VariantId } from '@/domain/variant'
-import { createMemoryStorage, type KeyValueStorage } from '@/shared/lib/storage'
+import { browserStorage, type KeyValueStorage } from '@/shared/lib/storage'
 import { createDemoControl, type DemoControl } from '../control/demo-control'
 import { frameUrl } from '../data/product'
 import { type AssetSource, createFetchAssetSource } from './asset-source'
@@ -16,15 +16,6 @@ export interface MockServerContext {
   control: DemoControl
   /** Where export zips read frame files from. */
   assets: AssetSource
-}
-
-function browserStorage(): KeyValueStorage {
-  try {
-    return window.localStorage
-  } catch {
-    // Storage can be blocked (privacy settings); the demo still works for one page load.
-    return createMemoryStorage()
-  }
 }
 
 export function createBrowserContext(): MockServerContext {
