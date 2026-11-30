@@ -116,6 +116,8 @@ export function App() {
           retryingPackaging={activeExport.retryingPackaging}
           retryPackagingError={activeExport.retryPackagingError}
           onRetryPolling={activeExport.retryPolling}
+          onDownload={activeExport.startDownload}
+          onResumeDownload={activeExport.resumeDownload}
           onDismiss={() => {
             activeExport.dismiss()
             // The tray and its Close button are gone: hand focus back to where exports start.

@@ -21,6 +21,11 @@ export function cancelExport(exportId: string): Promise<void> {
   return apiFetch(exportPath(exportId), { method: 'DELETE' })
 }
 
+/** Absolute URL of the export's file (resumable with Range), for the download manager. */
+export function exportFileUrl(exportId: string): string {
+  return new URL(`${exportPath(exportId)}/file`, window.location.href).href
+}
+
 export function getEstimate(request: CreateExportRequest, signal?: AbortSignal): Promise<ExportEstimate> {
   const query = new URLSearchParams({
     productId: request.productId,
