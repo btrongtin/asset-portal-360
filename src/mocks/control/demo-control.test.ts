@@ -22,6 +22,22 @@ test('broken stored settings fall back to the defaults', () => {
   expect(createDemoControl(storage).settings.get()).toEqual(DEFAULT_DEMO_SETTINGS)
 })
 
+test('settings saved before "file changes mid-download" existed keep their values', () => {
+  const storage = createMemoryStorage()
+  storage.setItem(
+    'demo:settings',
+    '{"downloadSpeed":"slow","packagingSpeed":"fast","failNextPackaging":false,"ignoreRange":true,"failSomeFrames":false}',
+  )
+  expect(createDemoControl(storage).settings.get()).toEqual({
+    downloadSpeed: 'slow',
+    packagingSpeed: 'fast',
+    failNextPackaging: false,
+    ignoreRange: true,
+    failSomeFrames: false,
+    fileChangesMidDownload: false,
+  })
+})
+
 test('the network state is not persisted', () => {
   const storage = createMemoryStorage()
   createDemoControl(storage).dropNetwork()

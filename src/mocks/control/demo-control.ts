@@ -20,6 +20,8 @@ export interface DemoSettings {
   ignoreRange: boolean
   /** A few frames fail on their first request. */
   failSomeFrames: boolean
+  /** The export file gets a new version (ETag) during every transfer, so no resume can match it. */
+  fileChangesMidDownload: boolean
 }
 
 export const DEFAULT_DEMO_SETTINGS: DemoSettings = {
@@ -28,6 +30,7 @@ export const DEFAULT_DEMO_SETTINGS: DemoSettings = {
   failNextPackaging: false,
   ignoreRange: false,
   failSomeFrames: false,
+  fileChangesMidDownload: false,
 }
 
 /** Server and network behaviour the Demo controls panel can change. */
@@ -54,14 +57,19 @@ function isSpeed(value: unknown): value is Speed {
 function loadSettings(storage: KeyValueStorage): DemoSettings {
   const stored = readJson<Partial<Record<keyof DemoSettings, unknown>> | null>(storage, SETTINGS_KEY, null)
   if (typeof stored !== 'object' || stored === null) return DEFAULT_DEMO_SETTINGS
+  // A switch added after the settings were saved starts at its default.
   const { downloadSpeed, packagingSpeed, failNextPackaging, ignoreRange, failSomeFrames } = stored
+  const fileChangesMidDownload = stored.fileChangesMidDownload ?? DEFAULT_DEMO_SETTINGS.fileChangesMidDownload
   const valid =
     isSpeed(downloadSpeed) &&
     isSpeed(packagingSpeed) &&
     typeof failNextPackaging === 'boolean' &&
     typeof ignoreRange === 'boolean' &&
-    typeof failSomeFrames === 'boolean'
-  return valid ? { downloadSpeed, packagingSpeed, failNextPackaging, ignoreRange, failSomeFrames } : DEFAULT_DEMO_SETTINGS
+    typeof failSomeFrames === 'boolean' &&
+    typeof fileChangesMidDownload === 'boolean'
+  return valid
+    ? { downloadSpeed, packagingSpeed, failNextPackaging, ignoreRange, failSomeFrames, fileChangesMidDownload }
+    : DEFAULT_DEMO_SETTINGS
 }
 
 export function createDemoControl(storage: KeyValueStorage): DemoControl {
