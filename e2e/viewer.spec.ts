@@ -11,7 +11,7 @@ test('shows the first frame quickly and becomes interactive', async ({ page }) =
   await expect(viewer).toHaveAttribute('aria-valuenow', '0')
 })
 
-test('dragging rotates the product', async ({ page }) => {
+test('dragging right 200px turns back through the frames', async ({ page }) => {
   const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
   await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
   const box = await viewer.boundingBox()
@@ -21,9 +21,14 @@ test('dragging rotates the product', async ({ page }) => {
   await page.mouse.move(box.x + 100, y)
   await page.mouse.down()
   await page.mouse.move(box.x + 300, y, { steps: 10 })
-  await page.mouse.up()
 
-  await expect(viewer).not.toHaveAttribute('aria-valuenow', '0')
+  // A full viewer width is one turn, and dragging right walks the frames backwards
+  // (frame i shows the sofa turned −i·5°), so the front follows the hand.
+  const frames = Math.round((200 / box.width) * 72)
+  const expected = ((72 - frames) % 72) * 5
+  // Checked before release: inertia keeps turning afterwards.
+  await expect(viewer).toHaveAttribute('aria-valuenow', String(expected))
+  await page.mouse.up()
 })
 
 test('arrow keys rotate in 5 degree steps', async ({ page }) => {
@@ -82,4 +87,174 @@ test('hides the progress once every frame has loaded', async ({ page }) => {
   await expect.poll(() => frames.size, { timeout: 15_000 }).toBe(72)
   await expect(page.getByRole('progressbar', { name: 'Loading frames' })).toBeHidden()
   await expect(page.getByText(/Loading \d+\/72/)).toBeHidden()
+})
+
+test('zoom button loads the sharp frame and switches to panning', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+
+  await expect(viewer).toHaveAttribute('data-scale', '1.5')
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\/frame-00\.webp$/)
+  await expect(viewer).toHaveCSS('touch-action', 'none')
+
+  await page.getByRole('button', { name: 'Zoom out' }).click()
+  await expect(viewer).toHaveAttribute('data-scale', '1')
+  await expect(viewer).toHaveCSS('touch-action', 'pan-y')
+  await expect(page.getByRole('button', { name: 'Zoom out' })).toBeDisabled()
+})
+
+test('pinch with two touch pointers zooms in', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+
+  await viewer.evaluate((canvas) => {
+    const rect = canvas.getBoundingClientRect()
+    const x = rect.left + rect.width / 2
+    const y = rect.top + rect.height / 2
+    const fire = (type: string, pointerId: number, clientX: number) =>
+      canvas.dispatchEvent(
+        new PointerEvent(type, { pointerId, pointerType: 'touch', isPrimary: pointerId === 1, clientX, clientY: y, bubbles: true, cancelable: true }),
+      )
+    // Fingers 100 px apart spread to 200 px.
+    fire('pointerdown', 1, x - 50)
+    fire('pointerdown', 2, x + 50)
+    fire('pointermove', 2, x + 100)
+    fire('pointermove', 1, x - 100)
+    fire('pointerup', 1, x - 100)
+    fire('pointerup', 2, x + 100)
+  })
+
+  await expect.poll(async () => Number(await viewer.getAttribute('data-scale'))).toBeCloseTo(2)
+  await expect(viewer).toHaveAttribute('aria-valuenow', '0')
+})
+
+test('keeps zoom and clamps after viewport resize', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(viewer).toHaveAttribute('data-scale', '2.25')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  await expect
+    .poll(() => viewer.evaluate((canvas: HTMLCanvasElement) => canvas.width > 0 && canvas.width <= 2 * canvas.clientWidth))
+    .toBe(true)
+  await expect.poll(() => viewer.evaluate((canvas: HTMLCanvasElement) => canvas.clientWidth)).toBeLessThan(390)
+  await expect(viewer).toHaveAttribute('data-scale', '2.25')
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\/frame-00\.webp$/)
+})
+
+test('desktop retina upgrades to 1600px after idle', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chrome', 'needs a canvas wider than 800 device px')
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  const box = await viewer.boundingBox()
+  if (!box) throw new Error('viewer has no box')
+
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + 100, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 160, y, { steps: 4 })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/800\//)
+  await page.waitForTimeout(400)
+
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\//)
+  await page.mouse.up()
+})
+
+test('a phone at 1x never downloads 1600px frames', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'iphone-webkit', 'phone canvas is narrower than 800 device px')
+  const hires: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/1600/')) hires.push(request.url())
+  })
+  await page.reload()
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  await viewer.focus()
+  await page.keyboard.press('ArrowRight')
+
+  await page.waitForTimeout(600)
+  expect(hires).toEqual([])
+})
+
+test('the wheel zooms the viewer, and scrolls the page once there is nothing left to zoom out', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chrome', 'needs a mouse wheel')
+  await page.setViewportSize({ width: 1280, height: 480 })
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  const box = await viewer.boundingBox()
+  if (!box) throw new Error('viewer has no box')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3)
+  const scrollY = () => page.evaluate(() => window.scrollY)
+
+  await page.mouse.wheel(0, -300)
+  // Chrome reports deltaY in CSS px (300 device px at DPR 2 → 150), so only check that it zoomed in.
+  await expect.poll(async () => Number(await viewer.getAttribute('data-scale'))).toBeGreaterThan(1)
+  expect(await scrollY()).toBe(0)
+
+  // Zooming back out is the viewer's job…
+  await page.mouse.wheel(0, 3000)
+  await expect(viewer).toHaveAttribute('data-scale', '1')
+  expect(await scrollY()).toBe(0)
+
+  // …but at 1× there is nothing left to zoom out, so the page scrolls instead of sticking.
+  await page.mouse.wheel(0, 200)
+  await expect.poll(scrollY).toBeGreaterThan(0)
+})
+
+test('rapid variant switching ends on the last choice', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/stone\/800\/frame-00/)
+  const colours = page.getByRole('radiogroup', { name: 'Colour' })
+
+  for (let i = 0; i < 10; i++) {
+    await colours.getByRole('radio', { name: i % 2 === 0 ? 'Stone' : 'Fjord' }).click()
+  }
+
+  await expect(colours.getByRole('radio', { name: 'Fjord' })).toHaveAttribute('aria-checked', 'true')
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\//)
+  // Give any late response of an earlier switch the time to land: it must not be drawn.
+  await page.waitForTimeout(500)
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\//)
+  expect(errors).toEqual([])
+})
+
+test('switching colour keeps the angle and the zoom', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  await viewer.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+
+  await page.getByRole('radio', { name: 'Fjord' }).click()
+
+  await expect(viewer).toHaveAttribute('aria-valuenow', '10')
+  await expect(viewer).toHaveAttribute('data-scale', '1.5')
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\/1600\/frame-02\.webp$/)
+})
+
+test('keyboard focus stays on Zoom out when it reaches 1x', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  const zoomOut = page.getByRole('button', { name: 'Zoom out' })
+  await zoomOut.focus()
+
+  await page.keyboard.press('Enter')
+  await expect(viewer).toHaveAttribute('data-scale', '1')
+  await page.keyboard.press('Enter')
+
+  await expect(zoomOut).toBeFocused()
+  await expect(zoomOut).toBeDisabled()
+  await expect(viewer).toHaveAttribute('data-scale', '1')
 })

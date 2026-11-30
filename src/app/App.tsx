@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useProduct } from '@/features/viewer/api/use-product'
 import { ProductViewer } from '@/features/viewer/ui/ProductViewer'
+import { VariantPicker } from '@/features/viewer/ui/VariantPicker'
 
 const PORTAL_NAME = 'Lumenfold Portal'
 const PRODUCT_ID = 'wrenmoor-sofa'
@@ -50,7 +52,8 @@ function ProductTitle({ brand, name }: { brand?: string; name?: string }) {
 export function App() {
   const { data: product, isError, refetch } = useProduct(PRODUCT_ID)
   const crumbs = product ? [PORTAL_NAME, product.brand, product.name] : [PORTAL_NAME]
-  const variant = product?.variants[0]
+  const [variantId, setVariantId] = useState<string>()
+  const variant = product?.variants.find((candidate) => candidate.id === variantId) ?? product?.variants[0]
 
   return (
     <div className="min-h-dvh bg-background">
@@ -75,6 +78,9 @@ export function App() {
             </div>
           ) : (
             <ProductTitle brand={product?.brand} name={product?.name} />
+          )}
+          {product && variant && product.variants.length > 1 && (
+            <VariantPicker variants={product.variants} value={variant.id} onChange={setVariantId} />
           )}
           <p className="max-w-[40ch] text-ink-2">
             Drag to turn the sofa, zoom in to check the fabric, then export the image set you need.
