@@ -3,6 +3,8 @@ export interface KeyValueStorage {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
+  readonly length: number
+  key(index: number): string | null
 }
 
 /** In-memory storage for tests and for browsers where localStorage is unavailable. */
@@ -12,6 +14,10 @@ export function createMemoryStorage(): KeyValueStorage {
     getItem: (key) => items.get(key) ?? null,
     setItem: (key, value) => void items.set(key, value),
     removeItem: (key) => void items.delete(key),
+    get length() {
+      return items.size
+    },
+    key: (index) => [...items.keys()][index] ?? null,
   }
 }
 
@@ -28,4 +34,14 @@ export function readJson<T>(storage: KeyValueStorage, key: string, fallback: T):
 
 export function writeJson(storage: KeyValueStorage, key: string, value: unknown): void {
   storage.setItem(key, JSON.stringify(value))
+}
+
+/** Removes every key that starts with `prefix`. */
+export function removeKeysWithPrefix(storage: KeyValueStorage, prefix: string): void {
+  const keys: string[] = []
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i)
+    if (key?.startsWith(prefix)) keys.push(key)
+  }
+  for (const key of keys) storage.removeItem(key)
 }
