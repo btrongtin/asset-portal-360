@@ -1,4 +1,6 @@
-export type VariantId = 'stone' | 'fjord'
+import type { VariantId } from '../../src/domain/variant.ts'
+
+export type { VariantId }
 
 export type Rgb = [number, number, number]
 

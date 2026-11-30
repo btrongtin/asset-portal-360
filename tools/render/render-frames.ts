@@ -17,7 +17,7 @@ import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import sharp from 'sharp'
-import { FRAME_DIMENSIONS, FRAME_SIZES, type FrameSize, type FramesManifest } from '../../src/domain/frame-size.ts'
+import { FRAME_DIMENSIONS, FRAME_SIZES, type FrameSize, type FramesManifest, frameAssetPath } from '../../src/domain/frame-size.ts'
 import { RENDER_RECORD_FILE } from './paths.ts'
 import { callRenderApi, dataUrlToBuffer, openRenderBrowser } from './render-browser.ts'
 import { commonSettings, type FrameSettings, framesToRender, recordKey, type RenderRecord } from './render-record.ts'
@@ -25,14 +25,14 @@ import type { RenderMode } from './scene.ts'
 import { FRAME_COUNT } from './turntable.ts'
 import { VARIANTS, type VariantId } from './variants.ts'
 
-const PRODUCT_ID = 'wrenmoor-sofa'
-const ASSETS_DIR = fileURLToPath(new URL(`../../public/assets/${PRODUCT_ID}/`, import.meta.url))
+const PRODUCT_ID: FramesManifest['productId'] = 'wrenmoor-sofa'
+const ASSETS_DIR = fileURLToPath(new URL('../../public/assets/', import.meta.url))
 const MANIFEST_FILE = fileURLToPath(new URL('../../src/mocks/data/frames-manifest.json', import.meta.url))
 const PHOTO_MODES = ['pathtrace', 'raster'] as const satisfies RenderMode[]
 const WEBP_QUALITY: Record<FrameSize, number> = { '800': 80, '1600': 82 }
 
 function framePath(variant: VariantId, size: FrameSize, index: number): string {
-  return `${ASSETS_DIR}${variant}/${size}/frame-${String(index).padStart(2, '0')}.webp`
+  return ASSETS_DIR + frameAssetPath(PRODUCT_ID, variant, size, index)
 }
 
 function parseList<T>(value: string | undefined, all: readonly T[], parse: (item: string) => T): T[] {
