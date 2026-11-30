@@ -1,13 +1,7 @@
+import type { ApiErrorBody } from './api-error'
 import type { ExportPresetId } from './product'
 
 export type ExportStatus = 'queued' | 'processing' | 'ready' | 'failed' | 'cancelled'
-
-export interface ApiErrorBody {
-  code: string
-  message: string
-  /** Set on export errors so the UI can say which step failed and what to do next. */
-  stage?: 'packaging' | 'download'
-}
 
 export interface ExportJob {
   id: string
