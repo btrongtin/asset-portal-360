@@ -1,17 +1,16 @@
 import { fileURLToPath } from 'node:url'
+import * as assets from './assets.ts'
 
 /** Downloaded source assets and intermediate textures (gitignored). */
 export const CACHE_DIR = fileURLToPath(new URL('./.cache/', import.meta.url))
 
-export const MODEL_ID = 'Sofa_01'
-export const HDRI_ID = 'photo_studio_01'
-
-export const MODEL_DIR = `${CACHE_DIR}${MODEL_ID}/`
-export const MODEL_FILE = `${MODEL_DIR}${MODEL_ID}_2k.gltf`
-export const DIFFUSE_FILE = `${MODEL_DIR}textures/${MODEL_ID}_diff_2k.jpg`
-export const HDRI_FILE = `${CACHE_DIR}${HDRI_ID}_2k.hdr`
-export const TEXTURES_DIR = `${CACHE_DIR}textures/`
+export const { MODEL_ID, HDRI_ID } = assets
+export const MODEL_DIR = CACHE_DIR + assets.MODEL_DIR
+export const MODEL_FILE = CACHE_DIR + assets.MODEL_FILE
+export const DIFFUSE_FILE = CACHE_DIR + assets.DIFFUSE_FILE
+export const HDRI_FILE = CACHE_DIR + assets.HDRI_FILE
+export const TEXTURES_DIR = CACHE_DIR + assets.TEXTURES_DIR
 
 export function variantDiffuseFile(variantId: string): string {
-  return `${TEXTURES_DIR}${variantId}_diff.png`
+  return CACHE_DIR + assets.variantDiffuseFile(variantId)
 }
