@@ -237,3 +237,19 @@ test('switching colour keeps the angle and the zoom', async ({ page }) => {
   await expect(viewer).toHaveAttribute('data-scale', '1.5')
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\/1600\/frame-02\.webp$/)
 })
+
+test('keyboard focus stays on Zoom out when it reaches 1x', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  const zoomOut = page.getByRole('button', { name: 'Zoom out' })
+  await zoomOut.focus()
+
+  await page.keyboard.press('Enter')
+  await expect(viewer).toHaveAttribute('data-scale', '1')
+  await page.keyboard.press('Enter')
+
+  await expect(zoomOut).toBeFocused()
+  await expect(zoomOut).toBeDisabled()
+  await expect(viewer).toHaveAttribute('data-scale', '1')
+})
