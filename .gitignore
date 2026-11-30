@@ -28,3 +28,8 @@ temp/
 
 docs/local/
 CLAUDE.md
+
+# Local tooling output
+tools/render/.cache/
+test-results/
+playwright-report/
