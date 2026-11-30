@@ -58,6 +58,8 @@ export function ExportDialog({ product, lockedReason = null, triggerRef, onCreat
   })
 
   const onOpenChange = (next: boolean) => {
+    // Closing would not stop the request: the job would appear in the tray anyway.
+    if (!next && create.isPending) return
     if (next) {
       if (lockedReason) return
       setChoices(freshChoices(product))
@@ -193,7 +195,15 @@ function ExportForm({ product, choices, onChange, pending, error, onSubmit, onCa
       </ResponsiveDialogBody>
 
       <ResponsiveDialogFooter summary={<Estimate request={request} />}>
-        <Button type="button" variant="outline" onClick={onCancel}>
+        {/* aria-disabled keeps focus here while the export is created; closing then would not stop it. */}
+        <Button
+          type="button"
+          variant="outline"
+          aria-disabled={pending ? true : undefined}
+          onClick={() => {
+            if (!pending) onCancel()
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" disabled={!request || pending}>
