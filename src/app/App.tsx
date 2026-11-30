@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { ExportDialog } from '@/features/export/ui/ExportDialog'
 import { useProduct } from '@/features/viewer/api/use-product'
 import { ProductViewer } from '@/features/viewer/ui/ProductViewer'
 import { VariantPicker } from '@/features/viewer/ui/VariantPicker'
@@ -85,9 +86,14 @@ export function App() {
           <p className="max-w-[40ch] text-ink-2">
             Drag to turn the sofa, zoom in to check the fabric, then export the image set you need.
           </p>
-          <Button size="lg" className="self-start" disabled={!product}>
-            Export images
-          </Button>
+          {product ? (
+            // The progress tray that follows the created export arrives with Task 4.6.
+            <ExportDialog product={product} onCreated={() => {}} />
+          ) : (
+            <Button size="lg" className="self-start" disabled>
+              Export images
+            </Button>
+          )}
         </aside>
       </main>
     </div>

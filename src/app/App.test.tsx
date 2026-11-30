@@ -26,7 +26,7 @@ async function renderApp(handlers = createHandlers(createTestContext())) {
 
 beforeEach(() => {
   // Browser APIs the viewer uses that jsdom lacks; the viewer itself is tested in viewer-controller.test.ts.
-  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   vi.stubGlobal(
     'ResizeObserver',
     class {
