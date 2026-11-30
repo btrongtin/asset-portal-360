@@ -10,7 +10,7 @@ import { dragToFrameOffset, frameToAngle, nearestLoaded } from './frame-math'
 import { createGestureTracker } from './gesture'
 import { createVelocityTracker, INERTIA_MIN_VELOCITY, stepInertia, type VelocityTracker } from './inertia'
 import { buildPreloadOrder } from './preload-order'
-import { IDENTITY, panBy, sourceRect, zoomAt, type ViewPoint, type ViewTransform } from './zoom'
+import { IDENTITY, panBy, sameTransform, sourceRect, zoomAt, type ViewPoint, type ViewTransform } from './zoom'
 
 /** Frame URLs from the API: `low` = 800px for rotating, `high` = 1600px for zoom and idle sharpening. */
 export interface ViewerFrames {
@@ -273,7 +273,7 @@ export function createViewerController({
   }
 
   function setTransform(next: ViewTransform): void {
-    if (next.scale === transform.scale && next.centerX === transform.centerX && next.centerY === transform.centerY) return
+    if (sameTransform(next, transform)) return
     const wasZoomed = zoomed()
     transform = next
     canvas.dataset.scale = String(transform.scale)
@@ -349,11 +349,14 @@ export function createViewerController({
   }
 
   function onWheel(event: WheelEvent): void {
-    // The viewer owns the wheel: zooming here must not scroll the page as well.
-    event.preventDefault()
     const deltaY = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * WHEEL_LINE_PX : event.deltaY
     const { x, y } = localPoint(event)
-    zoomAround(Math.exp(-deltaY * WHEEL_ZOOM_RATE), toViewPoint(x, y))
+    const next = zoomAt(transform, Math.exp(-deltaY * WHEEL_ZOOM_RATE), toViewPoint(x, y))
+    // A wheel that cannot zoom any further (down at 1×, up at MAX_ZOOM) scrolls the page,
+    // so scrolling past the viewer never gets stuck; one that zooms must not scroll as well.
+    if (sameTransform(next, transform)) return
+    event.preventDefault()
+    setTransform(next)
   }
 
   /** ARIA slider keys: Right/Up +5°, Left/Down −5°, Home first angle, End last angle; +/= and − zoom. */

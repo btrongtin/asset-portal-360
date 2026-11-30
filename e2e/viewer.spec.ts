@@ -181,7 +181,7 @@ test('a phone at 1x never downloads 1600px frames', async ({ page }, testInfo) =
   expect(hires).toEqual([])
 })
 
-test('the wheel zooms the viewer instead of scrolling the page', async ({ page }, testInfo) => {
+test('the wheel zooms the viewer, and scrolls the page once there is nothing left to zoom out', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chrome', 'needs a mouse wheel')
   await page.setViewportSize({ width: 1280, height: 480 })
   const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
@@ -189,16 +189,21 @@ test('the wheel zooms the viewer instead of scrolling the page', async ({ page }
   const box = await viewer.boundingBox()
   if (!box) throw new Error('viewer has no box')
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3)
-
-  await page.mouse.wheel(0, 200)
-  await page.waitForTimeout(200)
-  expect(await page.evaluate(() => window.scrollY)).toBe(0)
-  await expect(viewer).toHaveAttribute('data-scale', '1')
+  const scrollY = () => page.evaluate(() => window.scrollY)
 
   await page.mouse.wheel(0, -300)
   // Chrome reports deltaY in CSS px (300 device px at DPR 2 → 150), so only check that it zoomed in.
   await expect.poll(async () => Number(await viewer.getAttribute('data-scale'))).toBeGreaterThan(1)
-  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  expect(await scrollY()).toBe(0)
+
+  // Zooming back out is the viewer's job…
+  await page.mouse.wheel(0, 3000)
+  await expect(viewer).toHaveAttribute('data-scale', '1')
+  expect(await scrollY()).toBe(0)
+
+  // …but at 1× there is nothing left to zoom out, so the page scrolls instead of sticking.
+  await page.mouse.wheel(0, 200)
+  await expect.poll(scrollY).toBeGreaterThan(0)
 })
 
 test('rapid variant switching ends on the last choice', async ({ page }) => {

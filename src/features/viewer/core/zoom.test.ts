@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { clampTransform, IDENTITY, MAX_ZOOM, panBy, sourceRect, zoomAt } from './zoom'
+import { clampTransform, IDENTITY, MAX_ZOOM, panBy, sameTransform, sourceRect, zoomAt } from './zoom'
 
 describe('sourceRect', () => {
   test('shows the whole image at 1x', () => {
@@ -67,5 +67,13 @@ describe('clampTransform', () => {
   test('clamps the scale to 1..MAX_ZOOM', () => {
     expect(clampTransform({ scale: 0.5, centerX: 0.2, centerY: 0.5 })).toEqual(IDENTITY)
     expect(clampTransform({ scale: 9, centerX: 0.5, centerY: 0.5 }).scale).toBe(MAX_ZOOM)
+  })
+})
+
+describe('sameTransform', () => {
+  test('compares scale and centre', () => {
+    expect(sameTransform(IDENTITY, { scale: 1, centerX: 0.5, centerY: 0.5 })).toBe(true)
+    expect(sameTransform(IDENTITY, { scale: 1.5, centerX: 0.5, centerY: 0.5 })).toBe(false)
+    expect(sameTransform({ scale: 2, centerX: 0.3, centerY: 0.5 }, { scale: 2, centerX: 0.3, centerY: 0.6 })).toBe(false)
   })
 })

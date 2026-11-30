@@ -509,11 +509,29 @@ describe('createViewerController', () => {
       expect(Number(canvas.dataset.scale)).toBeCloseTo(Math.E)
     })
 
-    test('wheel at 1x still does not scroll the page', () => {
+    test('wheel down at 1x has nothing to zoom out, so the page scrolls', () => {
       const canvas = createWideCanvas()
       controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
 
-      expect(wheel(canvas, 300).defaultPrevented).toBe(true)
+      expect(wheel(canvas, 300).defaultPrevented).toBe(false)
+      expect(canvas.dataset.scale).toBe('1')
+    })
+
+    test('wheel up at the maximum zoom lets the page scroll', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      wheel(canvas, -2000)
+      expect(canvas.dataset.scale).toBe('4')
+
+      expect(wheel(canvas, -100).defaultPrevented).toBe(false)
+    })
+
+    test('wheel that zooms out part of the way still keeps the page still', () => {
+      const canvas = createWideCanvas()
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      controller.zoomIn()
+
+      expect(wheel(canvas, 2000).defaultPrevented).toBe(true)
       expect(canvas.dataset.scale).toBe('1')
     })
 

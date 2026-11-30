@@ -21,6 +21,10 @@ export interface ViewPoint {
 
 export const IDENTITY: ViewTransform = { scale: 1, centerX: 0.5, centerY: 0.5 }
 
+export function sameTransform(a: ViewTransform, b: ViewTransform): boolean {
+  return a.scale === b.scale && a.centerX === b.centerX && a.centerY === b.centerY
+}
+
 /** Keeps the scale in 1..MAX_ZOOM and the view inside the image. */
 export function clampTransform(t: ViewTransform): ViewTransform {
   const scale = clamp(t.scale, 1, MAX_ZOOM)
