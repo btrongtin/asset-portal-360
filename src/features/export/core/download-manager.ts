@@ -13,8 +13,8 @@ export interface DownloadManager {
   resume(): void
   /** Aborts the transfer and any wait; nothing more is requested. */
   cancel(): void
-  /** The whole file once completed, else null. */
-  result(): Blob | null
+  /** The whole file once completed, handed over once: the manager then lets go of it (RAM). */
+  takeResult(): Blob | null
   /** A transfer, a retry wait or a wait for the network is in progress. */
   readonly active: boolean
 }
@@ -73,6 +73,11 @@ export function createDownloadManager(opts: DownloadManagerOptions): DownloadMan
     let retries = 0
     for (;;) {
       try {
+        // Without an ETag a resume cannot be checked against the same file: start over.
+        if (bytes.size > 0 && etag === null) {
+          bytes.reset()
+          dispatch({ type: 'restarted', reason: 'range-not-supported', total: null })
+        }
         const from = bytes.size
         const opened = await openDownload({ url, from, etag, signal })
         if (opened.kind === 'restart') {
@@ -90,16 +95,19 @@ export function createDownloadManager(opts: DownloadManagerOptions): DownloadMan
           retries = 0
           dispatch({ type: 'progress', received })
         })
-        // A body that ends early without an error is a lost connection too.
-        if (opened.total !== null && bytes.size !== opened.total) throw new Error('The download ended early')
+        // A body that ends early without an error is a lost connection too. One that runs
+        // past Content-Length (a compressed transfer) ended cleanly: it is the file.
+        if (opened.total !== null && bytes.size < opened.total) throw new Error('The download ended early')
 
         result = bytes.toBlob(contentType ?? undefined)
+        bytes.reset()
         dispatch({ type: 'completed' })
         return
       } catch (error) {
         if (signal.aborted) return
         const failure = permanentFailure(error)
         if (failure !== null) {
+          bytes.reset()
           dispatch({ type: 'failed', error: failure })
           return
         }
@@ -155,7 +163,11 @@ export function createDownloadManager(opts: DownloadManagerOptions): DownloadMan
       result = null
       dispatch({ type: 'cancelled' })
     },
-    result: () => result,
+    takeResult() {
+      const file = result
+      result = null
+      return file
+    },
     get active() {
       return controller !== null
     },

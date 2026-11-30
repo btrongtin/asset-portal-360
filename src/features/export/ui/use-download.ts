@@ -48,7 +48,7 @@ function createDownloadSession(exportId: string, fileName: string, connectivity:
 
     // Side effects follow the state, not the action: a late 'completed' after a cancel changes nothing.
     if (state.phase === 'completed' && previous.phase !== 'completed') {
-      const file = manager.result()
+      const file = manager.takeResult()
       if (file) saveBlob(file, fileName)
       // Done: a reload no longer brings this export back.
       clearActiveExport(storage)

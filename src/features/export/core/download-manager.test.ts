@@ -131,7 +131,7 @@ describe('createDownloadManager', () => {
     h.manager.start()
     await waitForPhase(h, 'completed')
 
-    const result = h.manager.result()
+    const result = h.manager.takeResult()
     expect(result).not.toBeNull()
     expect(await sha256(result as Blob)).toBe(await expectedHash(id))
     expect(h.state().total).toBe(result?.size)
@@ -156,7 +156,7 @@ describe('createDownloadManager', () => {
     const requests = fileRequests(id)
     expect(requests).toHaveLength(2)
     expect(requests[1]).toMatchObject({ range: `bytes=${held}-`, ifRange: `"${id}-v0"`, status: 206 })
-    expect(await sha256(h.manager.result() as Blob)).toBe(await expectedHash(id))
+    expect(await sha256(h.manager.takeResult() as Blob)).toBe(await expectedHash(id))
     expect(h.actions.some((a) => a.type === 'restarted')).toBe(false)
   })
 
@@ -175,7 +175,7 @@ describe('createDownloadManager', () => {
       [200, expect.stringMatching(/^bytes=\d+-$/)],
       [200, null],
     ])
-    expect(await sha256(h.manager.result() as Blob)).toBe(await expectedHash(id))
+    expect(await sha256(h.manager.takeResult() as Blob)).toBe(await expectedHash(id))
   })
 
   test('restarts from zero when the file changed', async () => {
@@ -196,7 +196,7 @@ describe('createDownloadManager', () => {
     const requests = fileRequests(id)
     expect(requests[1]).toMatchObject({ ifRange: `"${id}-v0"`, status: 200 })
     expect(requests[2]).toMatchObject({ range: null, status: 200 })
-    expect(await sha256(h.manager.result() as Blob)).toBe(await expectedHash(id))
+    expect(await sha256(h.manager.takeResult() as Blob)).toBe(await expectedHash(id))
   })
 
   test('pauses after 3 failed retries while online and resumes on demand', async () => {
@@ -221,7 +221,7 @@ describe('createDownloadManager', () => {
     h.manager.resume()
     await waitForPhase(h, 'completed')
     expect(fileRequests(id).at(-1)).toMatchObject({ range: `bytes=${held}-`, status: 206 })
-    expect(await sha256(h.manager.result() as Blob)).toBe(await expectedHash(id))
+    expect(await sha256(h.manager.takeResult() as Blob)).toBe(await expectedHash(id))
   })
 
   test('cancel aborts and sends no further requests', async () => {
@@ -239,7 +239,7 @@ describe('createDownloadManager', () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(log.entries.get().length).toBe(before)
     expect(h.state().received).toBe(receivedAtCancel)
-    expect(h.manager.result()).toBeNull()
+    expect(h.manager.takeResult()).toBeNull()
   })
 
   test('cancel stops reading even when the body ignores the abort signal', async () => {
@@ -273,7 +273,68 @@ describe('createDownloadManager', () => {
     expect(cancelled).toBe(true)
     expect(pulls).toBeLessThanOrEqual(pullsAtCancel + 1)
     expect(h.actions.some((a) => a.type === 'completed')).toBe(false)
-    expect(h.manager.result()).toBeNull()
+    expect(h.manager.takeResult()).toBeNull()
+  })
+
+  test('a server without an ETag starts over after a break instead of appending the whole file', async () => {
+    const file = Uint8Array.from({ length: 10_000 }, (_, i) => i % 251)
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      calls++
+      // The first answer breaks after 4000 bytes; later ones are whole. Never an ETag.
+      const broken = calls === 1
+      let sent = 0
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (sent === 0) controller.enqueue(file.slice(0, 4000))
+            else if (broken) controller.error(new Error('connection reset'))
+            else {
+              controller.enqueue(file.slice(4000))
+              controller.close()
+            }
+            sent++
+          },
+        },
+        { highWaterMark: 0 },
+      )
+      return Promise.resolve(new Response(body, { headers: { 'Content-Length': '10000' } }))
+    })
+    const h = setup('no-etag')
+    h.manager.start()
+    await vi.waitFor(() => expect(['completed', 'failed', 'paused']).toContain(h.state().phase), { timeout: 3000 })
+    vi.restoreAllMocks()
+
+    expect(h.state().phase).toBe('completed')
+    expect(h.state().restartReason).toBe('range-not-supported')
+    expect(calls).toBe(2)
+    expect(await sha256(h.manager.takeResult() as Blob)).toBe(await sha256(file))
+  })
+
+  test('a body longer than its Content-Length completes instead of looping', async () => {
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      calls++
+      // e.g. a compressed transfer: Content-Length counts fewer bytes than arrive.
+      return Promise.resolve(new Response(new Uint8Array(12_000), { headers: { 'Content-Length': '10000', ETag: '"a"' } }))
+    })
+    const h = setup('overrun')
+    h.manager.start()
+    await vi.waitFor(() => expect(['completed', 'failed', 'paused']).toContain(h.state().phase), { timeout: 3000 })
+    vi.restoreAllMocks()
+
+    expect(h.state().phase).toBe('completed')
+    expect(calls).toBe(1)
+    expect(h.manager.takeResult()?.size).toBe(12_000)
+  })
+
+  test('the finished file is handed over once, then released', async () => {
+    const id = await readyExport()
+    const h = setup(id)
+    h.manager.start()
+    await waitForPhase(h, 'completed')
+    expect(h.manager.takeResult()).not.toBeNull()
+    expect(h.manager.takeResult()).toBeNull()
   })
 
   test('cancel while waiting for the network stops waiting', async () => {
@@ -325,6 +386,6 @@ describe('createDownloadManager', () => {
     await waitForPhase(h, 'completed')
     spy.mockRestore()
     expect(h.sleeps).toEqual([1000])
-    expect(await sha256(h.manager.result() as Blob)).toBe(await expectedHash(id))
+    expect(await sha256(h.manager.takeResult() as Blob)).toBe(await expectedHash(id))
   })
 })
