@@ -7,6 +7,8 @@
 import { FetchInterceptor } from '@mswjs/interceptors/fetch'
 import type { RequestHandler } from 'msw'
 import { defineNetwork, InterceptorSource } from 'msw/experimental'
+import { createHandlers } from './handlers'
+import { createBrowserContext } from './server/context'
 
 export interface MockNetwork {
   enable(): Promise<void>
@@ -35,6 +37,6 @@ let active: MockNetwork | null = null
 /** Starts the in-page mock API once; later calls are no-ops. */
 export async function startMockNetwork(): Promise<void> {
   if (active) return
-  active = createMockNetwork([])
+  active = createMockNetwork(createHandlers(createBrowserContext()))
   await active.enable()
 }

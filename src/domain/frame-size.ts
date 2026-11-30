@@ -1,3 +1,7 @@
+// Imported by tools/render through Node type stripping: keep value imports out of this
+// file (type-only imports are erased) and do not use the `@/` alias.
+import type { VariantId } from './variant'
+
 /** Rendered frame widths. 16:10 frames: 800×500 and 1600×1000. */
 export const FRAME_SIZES = ['800', '1600'] as const
 
@@ -13,5 +17,14 @@ export interface FramesManifest {
   productId: 'wrenmoor-sofa'
   frameCount: 72
   /** `variants[variant][size][frameIndex]` = file size in bytes. */
-  variants: Record<'stone' | 'fjord', Record<FrameSize, number[]>>
+  variants: Record<VariantId, Record<FrameSize, number[]>>
+}
+
+/**
+ * Location of a frame file inside the asset store (public/assets).
+ * Only the render pipeline and the mock server use this: the app takes every
+ * frame URL from the API and never builds one itself.
+ */
+export function frameAssetPath(productId: string, variant: VariantId, size: FrameSize, index: number): string {
+  return `${productId}/${variant}/${size}/frame-${String(index).padStart(2, '0')}.webp`
 }

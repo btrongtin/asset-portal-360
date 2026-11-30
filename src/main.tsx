@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@/styles/globals.css'
 import { App } from '@/app/App'
+import { Providers } from '@/app/providers'
 import { startMockNetwork } from '@/mocks/network'
 
 const root = document.getElementById('root')
@@ -12,6 +13,8 @@ await startMockNetwork()
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <Providers>
+      <App />
+    </Providers>
   </StrictMode>,
 )

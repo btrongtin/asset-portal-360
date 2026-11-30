@@ -2,14 +2,14 @@ import { statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { describe, expect, test } from 'vitest'
-import { FRAME_DIMENSIONS, FRAME_SIZES } from '@/domain/frame-size'
+import { FRAME_DIMENSIONS, FRAME_SIZES, type FrameSize, frameAssetPath } from '@/domain/frame-size'
+import { VARIANT_IDS, type VariantId } from '@/domain/variant'
 import { framesManifest } from './frames-manifest'
 
 const ASSETS_DIR = fileURLToPath(new URL('../../../public/assets/', import.meta.url))
-const VARIANT_IDS = ['stone', 'fjord'] as const
 
-function framePath(variant: string, size: string, index: number): string {
-  return `${ASSETS_DIR}${framesManifest.productId}/${variant}/${size}/frame-${String(index).padStart(2, '0')}.webp`
+function framePath(variant: VariantId, size: FrameSize, index: number): string {
+  return ASSETS_DIR + frameAssetPath(framesManifest.productId, variant, size, index)
 }
 
 describe('frames manifest', () => {
