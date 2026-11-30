@@ -200,3 +200,40 @@ test('the wheel zooms the viewer instead of scrolling the page', async ({ page }
   await expect.poll(async () => Number(await viewer.getAttribute('data-scale'))).toBeGreaterThan(1)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
+
+test('rapid variant switching ends on the last choice', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/stone\/800\/frame-00/)
+  const colours = page.getByRole('radiogroup', { name: 'Colour' })
+
+  for (let i = 0; i < 10; i++) {
+    await colours.getByRole('radio', { name: i % 2 === 0 ? 'Stone' : 'Fjord' }).click()
+  }
+
+  await expect(colours.getByRole('radio', { name: 'Fjord' })).toHaveAttribute('aria-checked', 'true')
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\//)
+  // Give any late response of an earlier switch the time to land: it must not be drawn.
+  await page.waitForTimeout(500)
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\//)
+  expect(errors).toEqual([])
+})
+
+test('switching colour keeps the angle and the zoom', async ({ page }) => {
+  const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
+  await viewer.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+
+  await page.getByRole('radio', { name: 'Fjord' }).click()
+
+  await expect(viewer).toHaveAttribute('aria-valuenow', '10')
+  await expect(viewer).toHaveAttribute('data-scale', '1.5')
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\/1600\/frame-02\.webp$/)
+})

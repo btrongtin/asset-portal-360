@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw/http'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createHandlers } from '@/mocks/handlers'
@@ -75,4 +75,15 @@ test('explains a failed load and offers a retry', async () => {
   fail = false
   screen.getByRole('button', { name: 'Retry' }).click()
   expect(await screen.findByRole('heading', { level: 1, name: 'Wrenmoor Sofa' })).toBeTruthy()
+})
+
+test('offers the rendered colours, starting with the first', async () => {
+  await renderApp()
+
+  const picker = await screen.findByRole('radiogroup', { name: 'Colour' })
+  expect(within(picker).getByRole('radio', { name: 'Stone' }).getAttribute('aria-checked')).toBe('true')
+
+  fireEvent.click(within(picker).getByRole('radio', { name: 'Fjord' }))
+
+  expect(within(picker).getByRole('radio', { name: 'Fjord' }).getAttribute('aria-checked')).toBe('true')
 })
