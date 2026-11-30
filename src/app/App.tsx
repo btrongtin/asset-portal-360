@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ExportDialog } from '@/features/export/ui/ExportDialog'
-import { ExportTray } from '@/features/export/ui/ExportTray'
+import { ExportStatusAnnouncer, ExportTray } from '@/features/export/ui/ExportTray'
 import { useActiveExport } from '@/features/export/ui/use-active-export'
 import { useProduct } from '@/features/viewer/api/use-product'
 import { ProductViewer } from '@/features/viewer/ui/ProductViewer'
@@ -58,6 +58,7 @@ export function App() {
   const [variantId, setVariantId] = useState<string>()
   const variant = product?.variants.find((candidate) => candidate.id === variantId) ?? product?.variants[0]
   const activeExport = useActiveExport()
+  const exportTriggerRef = useRef<HTMLButtonElement>(null)
 
   return (
     // A column, so the phone tray (sticky, last) rests on the bottom edge even on a short page.
@@ -90,18 +91,18 @@ export function App() {
           <p className="max-w-[40ch] text-ink-2">
             Drag to turn the sofa, zoom in to check the fabric, then export the image set you need.
           </p>
-          <div className="flex flex-col gap-2">
-            {product ? (
-              <ExportDialog product={product} disabled={activeExport.busy} onCreated={activeExport.start} />
-            ) : (
-              <Button size="lg" className="self-start" disabled>
-                Export images
-              </Button>
-            )}
-            {activeExport.busy && (
-              <p className="text-sm text-ink-3">You can start another export when this one finishes.</p>
-            )}
-          </div>
+          {product ? (
+            <ExportDialog
+              product={product}
+              lockedReason={activeExport.busy ? 'You can start another export when this one finishes.' : null}
+              triggerRef={exportTriggerRef}
+              onCreated={activeExport.start}
+            />
+          ) : (
+            <Button size="lg" className="self-start" disabled>
+              Export images
+            </Button>
+          )}
         </aside>
       </main>
 
@@ -115,9 +116,14 @@ export function App() {
           retryingPackaging={activeExport.retryingPackaging}
           retryPackagingError={activeExport.retryPackagingError}
           onRetryPolling={activeExport.retryPolling}
-          onDismiss={activeExport.dismiss}
+          onDismiss={() => {
+            activeExport.dismiss()
+            // The tray and its Close button are gone: hand focus back to where exports start.
+            exportTriggerRef.current?.focus()
+          }}
         />
       )}
+      <ExportStatusAnnouncer view={activeExport.view} />
     </div>
   )
 }

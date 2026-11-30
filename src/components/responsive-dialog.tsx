@@ -41,7 +41,7 @@ export function ResponsiveDialog({ open, onOpenChange, trigger, title, descripti
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>{trigger}</DialogTrigger>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
@@ -70,7 +70,14 @@ export function ResponsiveDialog({ open, onOpenChange, trigger, title, descripti
 export function ResponsiveDialogBody({ children }: { children: ReactNode }) {
   const isDesktop = useContext(IsDesktop)
   return (
-    <div className={isDesktop ? 'flex flex-col gap-5' : 'flex min-h-0 flex-col gap-5 overflow-y-auto px-4 *:shrink-0'}>
+    // Scrolls when the screen is short (a phone on its side, a drawer); the edge room keeps focus outlines visible.
+    <div
+      className={
+        isDesktop
+          ? '-mx-1 flex min-h-0 flex-col gap-5 overflow-y-auto px-1 *:shrink-0'
+          : 'flex min-h-0 flex-col gap-5 overflow-y-auto px-4 *:shrink-0'
+      }
+    >
       {children}
     </div>
   )

@@ -24,6 +24,22 @@ function requestFailure(action: string, error: Error): string {
 }
 
 /**
+ * What assistive tech hears about the export: changes of state, not every new count (the
+ * progress bar carries the count). Render it always, even with no export, so the live
+ * region exists before its first message and that message is announced.
+ */
+export function ExportStatusAnnouncer({ view }: { view: TrayView | null }) {
+  let text = ''
+  if (view?.kind === 'packaging') text = ['Preparing images.', view.note].filter(Boolean).join(' ')
+  else if (view) text = view.text
+  return (
+    <p role="status" className="sr-only">
+      {text}
+    </p>
+  )
+}
+
+/**
  * Non-blocking progress for the active export: a card in the bottom right on
  * desktop, a bar along the bottom on phones. Shows only what the API reported.
  */
@@ -41,11 +57,6 @@ export function ExportTray(props: ExportTrayProps) {
       aria-label="Export progress"
       className="sticky bottom-0 z-(--z-sticky) flex flex-col gap-3 border-t bg-card px-(--gutter) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:fixed md:right-6 md:bottom-6 md:w-88 md:rounded-card md:border md:p-4 md:shadow-stock-lift"
     >
-      {/* What assistive tech hears: changes of state, not every new count (the progress bar carries the count). */}
-      <p role="status" className="sr-only">
-        {view.kind === 'packaging' ? ['Preparing images.', view.note].filter(Boolean).join(' ') : view.text}
-      </p>
-
       <div className="flex min-h-10 items-center gap-3">
         <div aria-hidden="true" className="min-w-0 flex-1">
           <p className={cn('tabular-nums', isError ? 'text-error' : 'text-ink')}>{view.text}</p>

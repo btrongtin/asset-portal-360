@@ -141,11 +141,78 @@ test('Export images waits until the current export is done', async ({ page }) =>
   await setDemoSettings(page, { packagingSpeed: 'slow' })
   const tray = await startExport(page)
   await expect(tray.getByText(PREPARING)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Export images' })).toBeDisabled()
+  const trigger = page.getByRole('button', { name: 'Export images' })
+  // aria-disabled, not disabled: it keeps keyboard focus and explains itself.
+  await expect(trigger).toHaveAttribute('aria-disabled', 'true')
+  await expect(trigger).toHaveAccessibleDescription('You can start another export when this one finishes.')
+  // Playwright waits for aria-disabled controls to enable; a person can still press it.
+  await trigger.click({ force: true })
+  await expect(page.getByRole('dialog')).toBeHidden()
 
   await tray.getByRole('button', { name: 'Cancel' }).click()
-  await expect(tray.getByRole('status')).toHaveText('Export cancelled.')
-  await expect(page.getByRole('button', { name: 'Export images' })).toBeEnabled()
+  await expect(page.getByRole('status')).toHaveText('Export cancelled.')
+  await expect(trigger).not.toHaveAttribute('aria-disabled', 'true')
+})
+
+test('keyboard focus stays on Export images through the export', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chrome', 'keyboard flow')
+  await setDemoSettings(page, { packagingSpeed: 'slow' })
+  const trigger = page.getByRole('button', { name: 'Export images' })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Export images' })
+  await expect(dialog.getByText(ESTIMATE)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Export', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(trigger).toBeFocused()
+
+  const tray = page.getByRole('region', { name: 'Export progress' })
+  await tray.getByRole('button', { name: 'Cancel' }).click()
+  await tray.getByRole('button', { name: 'Close' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(tray).toBeHidden()
+  await expect(trigger).toBeFocused()
+})
+
+test('the status line exists before the tray appears, so its first message is announced', async ({ page }) => {
+  await setDemoSettings(page, { packagingSpeed: 'slow' })
+  const status = page.getByRole('status')
+  await expect(status).toHaveText('')
+  await status.evaluate((element) => element.setAttribute('data-probe', 'before'))
+
+  await startExport(page)
+
+  await expect(status).toHaveText('Preparing images.')
+  await expect(status).toHaveAttribute('data-probe', 'before')
+})
+
+test('the dialog fits a short viewport such as a phone on its side', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chrome', 'viewport size is set by hand')
+  await page.setViewportSize({ width: 844, height: 340 })
+  const dialog = await openExportDialog(page)
+  await expect(dialog.getByText(ESTIMATE)).toBeVisible()
+
+  await expect(dialog.getByRole('heading', { name: 'Export images' })).toBeInViewport()
+  const exportButton = dialog.getByRole('button', { name: 'Export', exact: true })
+  await expect(exportButton).toBeInViewport()
+  await exportButton.click()
+  await expect(dialog).toBeHidden()
+})
+
+test('choices survive switching between dialog and drawer', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chrome', 'viewport size is set by hand')
+  const dialog = await openExportDialog(page)
+  await dialog.getByRole('checkbox', { name: 'Fjord' }).click()
+  await dialog.getByRole('radio', { name: 'Web — WebP 800px' }).click()
+
+  // Rotating a tablet or phone crosses the 768px breakpoint.
+  await page.setViewportSize({ width: 390, height: 800 })
+
+  const drawer = page.getByRole('dialog', { name: 'Export images' })
+  await expect(drawer.getByRole('checkbox', { name: 'Fjord' })).not.toBeChecked()
+  await expect(drawer.getByRole('checkbox', { name: 'Stone' })).toBeChecked()
+  await expect(drawer.getByRole('radio', { name: 'Web — WebP 800px' })).toBeChecked()
 })
 
 test('cancel stops the job', async ({ page }) => {
@@ -155,7 +222,7 @@ test('cancel stops the job', async ({ page }) => {
 
   await tray.getByRole('button', { name: 'Cancel' }).click()
 
-  await expect(tray.getByRole('status')).toHaveText('Export cancelled.')
+  await expect(page.getByRole('status')).toHaveText('Export cancelled.')
   const cancelledAt = await page.evaluate(() => {
     const jobs = JSON.parse(localStorage.getItem('mock:jobs') ?? '{}') as Record<string, { cancelledAt: number | null }>
     return Object.values(jobs)[0]?.cancelledAt
@@ -183,7 +250,7 @@ test('packaging failure offers Retry', async ({ page }) => {
   await setDemoSettings(page, { packagingSpeed: 'fast', failNextPackaging: true })
   const tray = await startExport(page)
 
-  await expect(tray.getByRole('status')).toHaveText("Couldn't package the images (server error).")
+  await expect(page.getByRole('status')).toHaveText("Couldn't package the images (server error).")
   await tray.getByRole('button', { name: 'Retry' }).click()
 
   await expect(tray.getByRole('button', { name: /^Download \(\d+(\.\d)? MB\)$/ })).toBeVisible({ timeout: 15_000 })
