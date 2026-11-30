@@ -188,3 +188,30 @@ describe('while downloading', () => {
     expect(trayView(ready, download({ phase: 'idle' })).kind).toBe('ready')
   })
 })
+
+describe('cancelling a download', () => {
+  const ready = tracked({ job: job({ status: 'ready', processed: 144, sizeBytes: 100, fileName: 'a.zip' }) })
+  const stopped: DownloadSnapshot = {
+    state: { ...initialDownloadState, phase: 'cancelled', total: 100, received: 40 },
+    speed: null,
+    etaSeconds: null,
+  }
+
+  test('while the server has not confirmed it, the export is not called cancelled', () => {
+    expect(trayView(ready, stopped, 'pending')).toEqual({ kind: 'cancelling', text: 'Cancelling the export…' })
+  })
+
+  test('when the server could not be told, it says the export is still there', () => {
+    expect(trayView(ready, stopped, 'failed')).toEqual({
+      kind: 'cancel-failed',
+      text: 'Download stopped. The export is still on the server.',
+    })
+  })
+
+  test('once the server cancelled the job, it is cancelled', () => {
+    expect(trayView(tracked({ job: job({ status: 'cancelled' }) }), stopped, null)).toEqual({
+      kind: 'cancelled',
+      text: 'Export cancelled.',
+    })
+  })
+})

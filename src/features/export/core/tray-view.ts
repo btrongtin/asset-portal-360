@@ -51,7 +51,13 @@ export type TrayView =
   | { kind: 'paused'; text: string; progress: number | null }
   /** `fileName` is kept apart so the tray can keep it on one line. */
   | { kind: 'downloaded'; text: string; fileName: string }
-  | { kind: 'download-failed' | 'failed' | 'cancelled' | 'timed-out' | 'gone'; text: string }
+  | {
+      kind: 'download-failed' | 'failed' | 'cancelled' | 'cancelling' | 'cancel-failed' | 'timed-out' | 'gone'
+      text: string
+    }
+
+/** The DELETE sent by Cancel: still on its way, or it did not reach the server. */
+export type CancelRequest = 'pending' | 'failed' | null
 
 const RESTART_NOTES: Record<NonNullable<DownloadState['restartReason']>, string> = {
   'range-not-supported': "Can't resume, restarting from the beginning: the server doesn't support resuming",
@@ -115,11 +121,19 @@ function downloadView({ state, speed, etaSeconds }: DownloadSnapshot, fileName: 
 export function trayView(
   { job, isWaitingForNetwork, isTimedOut, error }: TrackedJob,
   download: DownloadSnapshot | null = null,
+  cancelRequest: CancelRequest = null,
 ): TrayView {
   if (error) return { kind: 'gone', text: 'This export is no longer available.' }
 
   switch (job?.status) {
     case 'ready':
+      // The transfer stopped here, but only the server's answer makes the export cancelled.
+      if (download?.state.phase === 'cancelled' && cancelRequest === 'pending') {
+        return { kind: 'cancelling', text: 'Cancelling the export…' }
+      }
+      if (download?.state.phase === 'cancelled' && cancelRequest === 'failed') {
+        return { kind: 'cancel-failed', text: 'Download stopped. The export is still on the server.' }
+      }
       if (download && download.state.phase !== 'idle') return downloadView(download, job.fileName)
       return {
         kind: 'ready',

@@ -50,3 +50,10 @@ test('a ready export starts the download', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Download (11.6 MB)' }))
   expect(handlers.onDownload).toHaveBeenCalledOnce()
 })
+
+test('a Cancel that did not reach the server can be sent again', () => {
+  const handlers = renderTray({ kind: 'cancel-failed', text: 'Download stopped. The export is still on the server.' })
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(handlers.onCancel).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy()
+})

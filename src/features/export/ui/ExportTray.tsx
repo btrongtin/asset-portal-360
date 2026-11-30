@@ -49,8 +49,17 @@ export function ExportStatusAnnouncer({ view }: { view: TrayView | null }) {
   )
 }
 
-const CLOSABLE: readonly TrayView['kind'][] = ['downloaded', 'download-failed', 'failed', 'cancelled', 'timed-out', 'gone', 'ready']
-const ERRORS: readonly TrayView['kind'][] = ['failed', 'gone', 'download-failed']
+const CLOSABLE: readonly TrayView['kind'][] = [
+  'downloaded',
+  'download-failed',
+  'failed',
+  'cancelled',
+  'cancel-failed',
+  'timed-out',
+  'gone',
+  'ready',
+]
+const ERRORS: readonly TrayView['kind'][] = ['failed', 'gone', 'download-failed', 'cancel-failed']
 
 /**
  * Non-blocking progress for the active export: a card in the bottom right on
@@ -124,6 +133,12 @@ export function ExportTray(props: ExportTrayProps) {
             Cancel
           </Button>
         </div>
+      )}
+      {view.kind === 'cancel-failed' && (
+        // The DELETE did not get through: the job may still run on the server, so offer it again.
+        <Button variant="outline" className="self-start" onClick={props.onCancel} disabled={props.cancelling}>
+          Cancel
+        </Button>
       )}
       {view.kind === 'failed' && (
         <Button className="self-start" onClick={props.onRetryPackaging} disabled={props.retryingPackaging}>

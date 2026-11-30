@@ -5,10 +5,11 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Providers } from '@/app/providers'
 import { createQueryClient } from '@/app/query-client'
+import type { DemoControl } from '@/mocks/control/demo-control'
 import type { RequestLog } from '@/mocks/control/request-log'
 import { createHandlers } from '@/mocks/handlers'
 import { createMockNetwork, type MockNetwork } from '@/mocks/network'
-import { createTestContext } from '@/mocks/server/test-context'
+import { createTestContext, manifestSizedAssetSource } from '@/mocks/server/test-context'
 import { browserStorage } from '@/shared/lib/storage'
 import { createExport } from '../api/exports-api'
 import { saveActiveExport } from '../core/export-storage'
@@ -18,12 +19,14 @@ const request = { productId: 'wrenmoor-sofa', variantIds: ['stone'], preset: 'we
 
 let network: MockNetwork
 let log: RequestLog
+let control: DemoControl
 let now: number
 
 beforeEach(async () => {
   localStorage.clear()
   now = 1_000_000
-  const ctx = createTestContext({ now: () => now })
+  const ctx = createTestContext({ now: () => now, assets: manifestSizedAssetSource })
+  control = ctx.control
   ctx.control.settings.set((s) => ({ ...s, packagingSpeed: 'slow' }))
   log = ctx.log
   network = createMockNetwork(createHandlers(ctx))
@@ -67,5 +70,30 @@ test('Export images stays locked while the download runs, and unlocks once it is
   expect(result.current.busy).toBe(true)
   await waitFor(() => expect(result.current.view?.kind).toBe('downloaded'))
   expect(result.current.busy).toBe(false)
+  vi.restoreAllMocks()
+})
+
+test('Cancel while the connection is lost does not claim the export is cancelled, and can be sent again', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} }))
+  control.settings.set((s) => ({ ...s, downloadSpeed: 'slow' }))
+  const { exportId } = await createExport({ ...request, variantIds: ['stone', 'fjord'] }, 'key-3')
+  saveActiveExport(browserStorage(), { exportId, request, downloading: false })
+  now += 10 * 60_000
+  const { result } = renderHook(() => useActiveExport(), { wrapper })
+  await waitFor(() => expect(result.current.view?.kind).toBe('ready'))
+  act(() => result.current.startDownload())
+  await waitFor(() => expect(result.current.view?.kind).toBe('downloading'))
+
+  act(() => control.dropNetwork())
+  act(() => result.current.cancel())
+  await waitFor(() => expect(result.current.view).toEqual({
+    kind: 'cancel-failed',
+    text: 'Download stopped. The export is still on the server.',
+  }))
+
+  act(() => control.restoreNetwork())
+  act(() => result.current.cancel())
+  await waitFor(() => expect(result.current.view).toEqual({ kind: 'cancelled', text: 'Export cancelled.' }))
+  expect(log.entries.get().filter((e) => e.method === 'DELETE').map((e) => e.status)).toEqual([204, 'network-error'])
   vi.restoreAllMocks()
 })

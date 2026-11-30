@@ -19,7 +19,6 @@ export function useActiveExport() {
   // Only the export restored from storage can have been mid-download when the page closed.
   const restartAfterReload = restored?.downloading === true && entry?.exportId === restored.exportId
   const download = useDownload(tracking.job, { restartAfterReload })
-  const view = entry ? trayView(tracking, download.snapshot) : null
   const queryClient = useQueryClient()
 
   const cancel = useMutation({
@@ -30,6 +29,9 @@ export function useActiveExport() {
     // Show "Export cancelled." now instead of at the next poll.
     onSuccess: (_, exportId) => queryClient.invalidateQueries({ queryKey: exportJobQueryKey(exportId) }),
   })
+
+  const cancelRequest = cancel.isPending ? 'pending' : cancel.isError ? 'failed' : null
+  const view = entry ? trayView(tracking, download.snapshot, cancelRequest) : null
 
   const retryPackaging = useMutation({
     // One key per failed job, so a double click on Retry still makes one new job.
