@@ -8,7 +8,7 @@ import { FetchInterceptor } from '@mswjs/interceptors/fetch'
 import type { RequestHandler } from 'msw'
 import { defineNetwork, InterceptorSource } from 'msw/experimental'
 import { createHandlers } from './handlers'
-import { createBrowserContext } from './server/context'
+import { createBrowserContext, type MockServerContext } from './server/context'
 
 export interface MockNetwork {
   enable(): Promise<void>
@@ -37,11 +37,19 @@ export function createMockNetwork(handlers: RequestHandler[]): MockNetwork {
   }
 }
 
-let active: MockNetwork | null = null
+/** What the app may touch of the running mock: the Demo controls and the request log. */
+export type MockHandles = Pick<MockServerContext, 'control' | 'log'>
 
-/** Starts the in-page mock API once; later calls are no-ops. */
-export async function startMockNetwork(): Promise<void> {
-  if (active) return
-  active = createMockNetwork(createHandlers(createBrowserContext()))
-  await active.enable()
+let active: MockHandles | null = null
+
+/**
+ * Starts the in-page mock API once and returns its handles (later calls return the
+ * same ones). The app gets the Demo controls through this, never by importing msw.
+ */
+export async function startMockNetwork(): Promise<MockHandles> {
+  if (active) return active
+  const ctx = createBrowserContext()
+  await createMockNetwork(createHandlers(ctx)).enable()
+  active = { control: ctx.control, log: ctx.log }
+  return active
 }
