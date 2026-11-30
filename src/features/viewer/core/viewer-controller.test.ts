@@ -571,6 +571,134 @@ describe('createViewerController', () => {
     })
   })
 
+  describe('setVariant', () => {
+    const STONE = { low: LOW.map((url) => `/stone${url}`), high: HIGH.map((url) => `/stone${url}`) }
+    const FJORD = { low: LOW.map((url) => `/fjord${url}`), high: HIGH.map((url) => `/fjord${url}`) }
+
+    test('setVariant closes old bitmaps before loading new ones', async () => {
+      const events: string[] = []
+      const fetchBitmap: FetchBitmap = (url) => {
+        events.push(`fetch ${url}`)
+        if (!url.startsWith('/stone/f/800/frame-0.')) return new Promise(() => {})
+        const bitmap = fakeBitmap()
+        vi.mocked(bitmap.close).mockImplementation(() => events.push('close stone'))
+        return Promise.resolve(bitmap)
+      }
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap })
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(STONE.low[0])
+      })
+
+      controller.setVariant(FJORD)
+
+      const closed = events.indexOf('close stone')
+      const firstFjord = events.findIndex((event) => event.startsWith('fetch /fjord/'))
+      expect(closed).toBeGreaterThan(-1)
+      expect(firstFjord).toBeGreaterThan(closed)
+    })
+
+    test('drops a hi-res result that arrives after setVariant()', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      const canvas = canvasOfWidth(1920)
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      await vi.advanceTimersByTimeAsync(200)
+      const stoneRequest = net.find(STONE.high[0])
+      expect(stoneRequest).toBeDefined()
+
+      controller.setVariant(FJORD)
+      const late = fakeBitmap(1600, 1000)
+      net.resolve(STONE.high[0], late)
+      await vi.advanceTimersByTimeAsync(0)
+      net.resolve(FJORD.low[0], fakeBitmap())
+      await vi.advanceTimersByTimeAsync(0)
+      flushFrames()
+
+      expect(stoneRequest?.signal.aborted).toBe(true)
+      expect(late.close).toHaveBeenCalled()
+      expect(canvas.dataset.drawnSrc).not.toContain('/stone/')
+    })
+
+    test('closes the cached hi-res bitmaps of the old colour', async () => {
+      useFakeTimeouts()
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: canvasOfWidth(1920), frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      await vi.advanceTimersByTimeAsync(200)
+      const cached = fakeBitmap(1600, 1000)
+      net.resolve(STONE.high[0], cached)
+      await vi.advanceTimersByTimeAsync(0)
+
+      controller.setVariant(FJORD)
+
+      expect(cached.close).toHaveBeenCalled()
+    })
+
+    test('keeps the current angle when switching variant', () => {
+      const net = controllableFetch()
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      controller.rotateBy(5)
+
+      controller.setVariant(FJORD)
+
+      expect(canvas.getAttribute('aria-valuenow')).toBe('25')
+      expect(net.urls().find((url) => url.startsWith('/fjord/'))).toBe(FJORD.low[5])
+    })
+
+    test('keeps the zoom and fetches the new colour sharp at once', () => {
+      const net = controllableFetch()
+      const canvas = canvasOfWidth(780)
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      controller.zoomIn()
+
+      controller.setVariant(FJORD)
+
+      expect(canvas.dataset.scale).toBe('1.5')
+      expect(net.urls()).toContain(FJORD.high[0])
+    })
+
+    test('reports fresh progress for the new colour', async () => {
+      const states: ViewerState[] = []
+      controller = createViewerController({
+        canvas: createCanvas(),
+        frames: STONE,
+        label: 'Rotate',
+        fetchBitmap: (url) => (url === STONE.low[0] ? Promise.resolve(fakeBitmap()) : new Promise(() => {})),
+        onState: (state) => states.push(state),
+      })
+      await vi.waitFor(() => expect(states.at(-1)?.loaded).toBe(1))
+
+      controller.setVariant(FJORD)
+
+      expect(states.at(-1)).toMatchObject({ loaded: 0, failed: 0, total: 72 })
+    })
+
+    test('keeps the angle and updates aria-valuemax for a different frame count', () => {
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap: fetchOnly([]) })
+      controller.rotateBy(50) // 250°
+
+      controller.setVariant({ low: FJORD.low.slice(0, 36), high: FJORD.high.slice(0, 36) })
+
+      expect(canvas.getAttribute('aria-valuemax')).toBe('350')
+      expect(canvas.getAttribute('aria-valuenow')).toBe('250')
+    })
+
+    test('ignores a switch to the frames it already shows', () => {
+      const net = controllableFetch()
+      controller = createViewerController({ canvas: createCanvas(), frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      const requests = net.urls().length
+      const first = net.find(STONE.low[0])
+
+      controller.setVariant(STONE)
+
+      expect(first?.signal.aborted).toBe(false)
+      expect(net.urls()).toHaveLength(requests)
+    })
+  })
+
   describe('resize', () => {
     test('redraws in the same task so the cleared canvas never shows', async () => {
       vi.stubGlobal('devicePixelRatio', 1)

@@ -412,11 +412,24 @@ export function createViewerController({
   changed()
 
   return {
+    /**
+     * Switches colour at the same angle and zoom. Everything of the old colour is
+     * aborted and closed first, so a late response can never be drawn and two full
+     * frame sets are never held at once.
+     */
     setVariant(next) {
+      if (next.low === frames.low && next.high === frames.high) return
+      const angle = frameToAngle(frame, frameCount())
       store.dispose()
+      cancelHires()
+      hires.clear()
       frames = next
-      store = startStore()
+      frame = wrapIndex(Math.round((angle * frameCount()) / 360), frameCount())
+      canvas.setAttribute('aria-valuemax', String(frameToAngle(frameCount() - 1, frameCount())))
+      shownAngle = null
       delete canvas.dataset.drawnSrc
+      store = startStore()
+      scheduleHires()
       changed()
     },
     rotateBy(steps) {
