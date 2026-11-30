@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { http } from 'msw/http'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -104,6 +104,31 @@ test('times out with isTimedOut and stops polling', async () => {
   await sleep(100)
   expect(jobRequests).toBe(pollsAtTimeout)
   expect(result.current.job?.status).toBe('queued')
+})
+
+test('retry after a timeout polls the same job again', async () => {
+  control.settings.set((s) => ({ ...s, packagingSpeed: 'slow' }))
+  const exportId = await startJob()
+  const { result } = renderHook(() => useExportJob(exportId, { intervalMs: 20, timeoutMs: 50 }), { wrapper })
+  await waitFor(() => expect(result.current.isTimedOut).toBe(true))
+
+  now += LONG_AFTER
+  act(() => result.current.retry())
+
+  expect(result.current.isTimedOut).toBe(false)
+  await waitFor(() => expect(result.current.job).toMatchObject({ id: exportId, status: 'ready' }))
+})
+
+test('retry starts a fresh timeout', async () => {
+  control.settings.set((s) => ({ ...s, packagingSpeed: 'slow' }))
+  const exportId = await startJob()
+  const { result } = renderHook(() => useExportJob(exportId, { intervalMs: 20, timeoutMs: 50 }), { wrapper })
+  await waitFor(() => expect(result.current.isTimedOut).toBe(true))
+
+  act(() => result.current.retry())
+  expect(result.current.isTimedOut).toBe(false)
+  // The job is still slow, so the new round times out too.
+  await waitFor(() => expect(result.current.isTimedOut).toBe(true))
 })
 
 test('a job the server no longer knows stops polling with the error', async () => {
