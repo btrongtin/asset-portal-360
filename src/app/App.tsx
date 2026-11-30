@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ExportDialog } from '@/features/export/ui/ExportDialog'
+import { ExportTray } from '@/features/export/ui/ExportTray'
+import { useActiveExport } from '@/features/export/ui/use-active-export'
 import { useProduct } from '@/features/viewer/api/use-product'
 import { ProductViewer } from '@/features/viewer/ui/ProductViewer'
 import { VariantPicker } from '@/features/viewer/ui/VariantPicker'
@@ -55,14 +57,16 @@ export function App() {
   const crumbs = product ? [PORTAL_NAME, product.brand, product.name] : [PORTAL_NAME]
   const [variantId, setVariantId] = useState<string>()
   const variant = product?.variants.find((candidate) => candidate.id === variantId) ?? product?.variants[0]
+  const activeExport = useActiveExport()
 
   return (
-    <div className="min-h-dvh bg-background">
+    // A column, so the phone tray (sticky, last) rests on the bottom edge even on a short page.
+    <div className="flex min-h-dvh flex-col bg-background">
       <header className="border-b bg-paper">
         <Breadcrumb items={crumbs} />
       </header>
 
-      <main className="mx-auto grid max-w-(--container) gap-6 px-(--gutter) py-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 lg:py-10">
+      <main className="mx-auto grid w-full max-w-(--container) flex-1 content-start gap-6 px-(--gutter) py-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 lg:py-10">
         <section aria-label="360 view" className="min-w-0">
           <div className="stage aspect-16/10 w-full overflow-hidden rounded-card border shadow-card">
             {product && variant && <ProductViewer variant={variant} productName={product.name} />}
@@ -86,16 +90,34 @@ export function App() {
           <p className="max-w-[40ch] text-ink-2">
             Drag to turn the sofa, zoom in to check the fabric, then export the image set you need.
           </p>
-          {product ? (
-            // The progress tray that follows the created export arrives with Task 4.6.
-            <ExportDialog product={product} onCreated={() => {}} />
-          ) : (
-            <Button size="lg" className="self-start" disabled>
-              Export images
-            </Button>
-          )}
+          <div className="flex flex-col gap-2">
+            {product ? (
+              <ExportDialog product={product} disabled={activeExport.busy} onCreated={activeExport.start} />
+            ) : (
+              <Button size="lg" className="self-start" disabled>
+                Export images
+              </Button>
+            )}
+            {activeExport.busy && (
+              <p className="text-sm text-ink-3">You can start another export when this one finishes.</p>
+            )}
+          </div>
         </aside>
       </main>
+
+      {activeExport.view && (
+        <ExportTray
+          view={activeExport.view}
+          onCancel={activeExport.cancel}
+          cancelling={activeExport.cancelling}
+          cancelError={activeExport.cancelError}
+          onRetryPackaging={activeExport.retryPackaging}
+          retryingPackaging={activeExport.retryingPackaging}
+          retryPackagingError={activeExport.retryPackagingError}
+          onRetryPolling={activeExport.retryPolling}
+          onDismiss={activeExport.dismiss}
+        />
+      )}
     </div>
   )
 }

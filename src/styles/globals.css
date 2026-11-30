@@ -37,6 +37,20 @@
   --radius-2xl: calc(var(--radius) * 1.8);
 }
 
+@theme {
+  --animate-progress-indeterminate: progress-indeterminate 1.6s var(--ease-in-out) infinite;
+
+  /* A 40%-wide segment crossing the whole track (translate is relative to the segment). */
+  @keyframes progress-indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+}
+
 /* shadcn roles point at the Coral tokens. Dark theme is out of scope. */
 :root {
   --background: var(--color-paper);
