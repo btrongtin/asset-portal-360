@@ -38,7 +38,7 @@ angle, then downloads the whole image set, on a laptop or a phone, on a good con
 network cable can't break a download. Open **Demo controls** (bottom left; in the header on a phone) to cut the
 network, slow it down or make the server fail, and watch the request log.
 
-**Checked:** 465 unit tests and 46 end-to-end tests run on desktop Chrome and on an emulated iPhone on every
+**Checked:** 476 unit tests and 48 end-to-end tests run on desktop Chrome and on an emulated iPhone on every
 change. Tested by hand on an Android phone and a Windows laptop. Lighthouse on mobile: **Performance 98,
 Accessibility 100, Best Practices 100**.
 
@@ -147,7 +147,7 @@ All logic lives in plain TypeScript modules with unit tests next to them (`src/f
 
 | | Result |
 |---|---|
-| Unit (`npm run test:coverage`) | 465 tests; lines covered: export logic 100%, viewer logic 99.4%, shared 98.8%, mock server 96.6%; CI fails below 90% |
+| Unit (`npm run test:coverage`) | 476 tests; lines covered: export logic 100%, viewer logic 99.4%, shared 98.8%, mock server 96.6%; CI fails below 90% |
 | End-to-end (`npm run e2e`) | 46 tests on desktop Chrome (retina) and an emulated iPhone 15; 3 runs in a row with 0 flaky; also passes against the production URL |
 | CI | lint, typecheck, unit + coverage, end-to-end, on every PR |
 | Lighthouse 13.6, mobile, production, median of 3 | Performance 98, Accessibility 100, Best Practices 100 |
