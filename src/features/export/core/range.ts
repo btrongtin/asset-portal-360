@@ -24,7 +24,7 @@ export type ResumeDecision = { kind: 'append' } | { kind: 'restart'; reason: Res
 
 /**
  * Appending is safe only for a 206 of the same version that starts exactly at
- * the first missing byte; anything else means starting over (demo-scope §2).
+ * the first missing byte; anything else means starting over.
  */
 export function classifyResumeResponse(
   res: { status: number; contentRange: string | null; etag: string | null },

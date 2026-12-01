@@ -11,7 +11,7 @@ export type DownloadPhase =
   | 'cancelled'
   | 'failed'
 
-/** The client side of a download (tech-decisions R8): bytes received, never data the server owns. */
+/** The client side of a download: bytes received, never data the server owns. */
 export interface DownloadState {
   phase: DownloadPhase
   /** Bytes of the file held so far. */

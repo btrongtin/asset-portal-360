@@ -23,7 +23,7 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-/** Export job endpoints (demo-scope §3). Packaging progress is derived from the clock, see job-progress.ts. */
+/** Export job endpoints. Packaging progress is derived from the clock, see job-progress.ts. */
 export function exportHandlers(ctx: MockServerContext): RequestHandler[] {
   const db = createMockDb(ctx.storage)
   // A simulated outage answers like an unreachable server: fetch rejects.

@@ -6,7 +6,7 @@
  * - the base line never moves (no bobbing);
  * - the overall sideways drift stays small. It cannot be zero: the footprint is
  *   not symmetric front-to-back, so diagonal views lean ±1.8% even with a perfect
- *   pivot (see tech-decisions.md §4).
+ *   pivot (see RENDER_SPEC.md, "Rotation centre").
  */
 import { callRenderApi, dataUrlToBuffer, decodeRgba, openRenderBrowser } from './render-browser.ts'
 import { analyzeSilhouette } from './silhouette.ts'

@@ -66,7 +66,7 @@ interface DemoControlsPanelProps {
 }
 
 /**
- * Simulated server and network behaviour (tech-decisions §6): the mock runs inside the
+ * Simulated server and network behaviour: the mock runs inside the
  * page, so turning the real network off cannot break a download. Kept apart from the
  * product UI: a dashed outline and a title that says what it is. Phones: a button in the
  * header row and the panel inline below it; desktop: floating in the bottom left.
