@@ -167,6 +167,8 @@ test('keeps zoom and clamps after viewport resize', async ({ page }) => {
     fire('pointerup', rect.left - 2 * rect.width)
   })
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\/frame-00\.webp$/)
+  // The pan is painted on the next animation frame: read the canvas after it.
+  await viewer.evaluate(() => new Promise(requestAnimationFrame))
   expect(await viewer.evaluate(imageEdgeAlpha)).toEqual([255, 255, 255, 255])
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -177,7 +179,7 @@ test('keeps zoom and clamps after viewport resize', async ({ page }) => {
   await expect.poll(() => viewer.evaluate((canvas: HTMLCanvasElement) => canvas.clientWidth)).toBeLessThan(390)
   await expect(viewer).toHaveAttribute('data-scale', '2.25')
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\/frame-00\.webp$/)
-  // Still panned to the edge of the image, and not past it, at the new size.
+  // Redrawn at the new size, the zoomed view still lies inside the image.
   expect(await viewer.evaluate(imageEdgeAlpha)).toEqual([255, 255, 255, 255])
 })
 
