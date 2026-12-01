@@ -388,4 +388,99 @@ describe('createDownloadManager', () => {
     expect(h.sleeps).toEqual([1000])
     expect(await sha256(h.manager.takeResult() as Blob)).toBe(await expectedHash(id))
   })
+
+  describe('answers built by hand', () => {
+    const FILE = Uint8Array.from({ length: 10_000 }, (_, i) => i % 251)
+
+    /** A body that sends `bytes` and then either ends or breaks like a lost connection. */
+    function body(bytes: Uint8Array<ArrayBuffer>, end: 'close' | 'break' = 'close'): ReadableStream<Uint8Array> {
+      let sent = false
+      return new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (!sent) {
+              sent = true
+              controller.enqueue(bytes)
+            } else if (end === 'break') controller.error(new Error('connection reset'))
+            else controller.close()
+          },
+        },
+        { highWaterMark: 0 },
+      )
+    }
+
+    /** Answers the file requests in order, then fails the test on any extra one. */
+    function answer(...responses: Array<() => Response>) {
+      let calls = 0
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+        const next = responses[calls++]
+        return next ? Promise.resolve(next()) : Promise.reject(new Error(`unexpected request ${calls}`))
+      })
+      return { calls: () => calls }
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const settled = (h: Harness) =>
+      vi.waitFor(() => expect(['completed', 'failed', 'paused', 'cancelled']).toContain(h.state().phase), {
+        timeout: 3000,
+        interval: 2,
+      })
+
+    test('a file without Content-Length downloads with an unknown size', async () => {
+      const server = answer(() => new Response(body(FILE), { headers: { ETag: '"a"' } }))
+      const h = setup('no-length')
+      const totals: Array<number | null> = []
+      h.manager.start()
+      await settled(h)
+
+      for (const action of h.actions) if (action.type === 'size-known') totals.push(action.total)
+      expect(totals).toEqual([null])
+      expect(h.state()).toMatchObject({ phase: 'completed', total: null, received: FILE.length })
+      expect(server.calls()).toBe(1)
+      expect(await sha256(h.manager.takeResult() as Blob)).toBe(await sha256(FILE))
+    })
+
+    test('a resume answered 416 starts over because the file changed', async () => {
+      const server = answer(
+        () => new Response(body(FILE.slice(0, 4000), 'break'), { headers: { 'Content-Length': '10000', ETag: '"a"' } }),
+        () => new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */3000' } }),
+        () => new Response(body(FILE), { headers: { 'Content-Length': '10000', ETag: '"b"' } }),
+      )
+      const h = setup('shrunk')
+      h.manager.start()
+      await settled(h)
+
+      expect(h.state()).toMatchObject({ phase: 'completed', restartReason: 'file-changed' })
+      expect(server.calls()).toBe(3)
+      expect(await sha256(h.manager.takeResult() as Blob)).toBe(await sha256(FILE))
+    })
+
+    test('a restart answer that lands after Cancel changes nothing', async () => {
+      let releaseBody = () => {}
+      const slowToClose = new ReadableStream<Uint8Array>({
+        // Closing the refused answer takes a while, and the user cancels meanwhile.
+        cancel: () => new Promise<void>((resolve) => (releaseBody = resolve)),
+      })
+      const server = answer(
+        () => new Response(body(FILE.slice(0, 4000), 'break'), { headers: { 'Content-Length': '10000', ETag: '"a"' } }),
+        // The server ignored Range: a 200 of the whole file, which the client refuses.
+        () => new Response(slowToClose, { headers: { 'Content-Length': '10000', ETag: '"a"' } }),
+      )
+      const h = setup('cancelled-restart')
+      h.manager.start()
+      await vi.waitFor(() => expect(server.calls()).toBe(2), { timeout: 3000, interval: 2 })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      h.manager.cancel()
+      releaseBody()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      expect(h.actions.at(-1)).toEqual({ type: 'cancelled' })
+      expect(h.state().phase).toBe('cancelled')
+      expect(server.calls()).toBe(2)
+    })
+  })
 })
