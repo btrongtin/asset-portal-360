@@ -391,15 +391,35 @@ export function createViewerController({
     event.preventDefault()
   }
 
-  const resizeObserver = new ResizeObserver(([entry]) => {
-    const { width, height } = canvasPixelSize(entry.contentRect.width, entry.contentRect.height, window.devicePixelRatio)
+  // --- size -----------------------------------------------------------------
+
+  function resize(cssWidth: number, cssHeight: number): void {
+    const { width, height } = canvasPixelSize(cssWidth, cssHeight, window.devicePixelRatio)
     if (canvas.width === width && canvas.height === height) return
     // Setting the size clears the canvas, so paint again in this same task: no blank frame.
     canvas.width = width
     canvas.height = height
     scheduleHires()
     draw()
-  })
+  }
+
+  const resizeObserver = new ResizeObserver(([entry]) => resize(entry.contentRect.width, entry.contentRect.height))
+
+  /**
+   * A new pixel ratio at the same CSS size (the window moved to another screen, or the page
+   * was zoomed) fires no resize: watch the ratio itself, one query per ratio.
+   */
+  let ratioQuery: MediaQueryList | null = null
+  function watchPixelRatio(): void {
+    ratioQuery?.removeEventListener('change', onPixelRatioChange)
+    ratioQuery = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`) ?? null
+    ratioQuery?.addEventListener('change', onPixelRatioChange)
+  }
+  function onPixelRatioChange(): void {
+    const box = canvas.getBoundingClientRect()
+    resize(box.width, box.height)
+    watchPixelRatio()
+  }
 
   const listeners: Array<[string, EventListener, AddEventListenerOptions?]> = [
     ['pointerdown', onPointerDown as EventListener],
@@ -420,6 +440,7 @@ export function createViewerController({
   canvas.style.touchAction = 'pan-y'
   for (const [type, listener, options] of listeners) canvas.addEventListener(type, listener, options)
   resizeObserver.observe(canvas)
+  watchPixelRatio()
   scheduleHires()
   changed()
 
@@ -456,6 +477,8 @@ export function createViewerController({
     dispose() {
       for (const [type, listener, options] of listeners) canvas.removeEventListener(type, listener, options)
       resizeObserver.disconnect()
+      ratioQuery?.removeEventListener('change', onPixelRatioChange)
+      ratioQuery = null
       if (rafId) cancelAnimationFrame(rafId)
       rafId = 0
       stopInertia()

@@ -832,5 +832,48 @@ describe('createViewerController', () => {
       expect(canvas.width).toBe(500)
       expect(context.drawImage).toHaveBeenCalledTimes(1)
     })
+
+    test('follows a pixel ratio change that keeps the CSS size, e.g. moving to another screen', async () => {
+      // Each matchMedia query keeps its change listeners, so the test can play the browser.
+      const listeners = new Map<string, Set<EventListener>>()
+      vi.stubGlobal('matchMedia', (media: string) => {
+        const set = listeners.get(media) ?? new Set<EventListener>()
+        listeners.set(media, set)
+        return {
+          media,
+          matches: true,
+          addEventListener: (_type: string, listener: EventListener) => set.add(listener),
+          removeEventListener: (_type: string, listener: EventListener) => set.delete(listener),
+        }
+      })
+      const screenChange = (media: string) => {
+        for (const listener of [...(listeners.get(media) ?? [])]) listener(new Event('change'))
+      }
+      vi.stubGlobal('devicePixelRatio', 1)
+      const canvas = createCanvas()
+      vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ width: 500, height: 300 } as DOMRect)
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([0]) })
+      resizeObservers[0].callback([{ contentRect: { width: 500, height: 300 } } as ResizeObserverEntry], {} as ResizeObserver)
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(LOW[0])
+      })
+      expect(canvas.width).toBe(500)
+      context.drawImage.mockClear()
+
+      vi.stubGlobal('devicePixelRatio', 2)
+      screenChange('(resolution: 1dppx)')
+
+      expect([canvas.width, canvas.height]).toEqual([1000, 600])
+      expect(context.drawImage).toHaveBeenCalledTimes(1)
+
+      // It keeps listening at the new ratio, and stops on dispose.
+      vi.stubGlobal('devicePixelRatio', 1)
+      screenChange('(resolution: 2dppx)')
+      expect(canvas.width).toBe(500)
+      controller.dispose()
+      controller = null
+      expect([...listeners.values()].every((set) => set.size === 0)).toBe(true)
+    })
   })
 })
