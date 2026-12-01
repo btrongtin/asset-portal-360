@@ -54,6 +54,14 @@ test('shows the product name and brand from the API', async () => {
   expect(within(breadcrumb).getByText('Wrenmoor Sofa')).toBeTruthy()
 })
 
+test('the header holds the dark mode switch and the author credit', async () => {
+  await renderApp()
+
+  const header = screen.getByRole('banner')
+  expect(within(header).getByRole('button', { name: 'Dark mode' })).toBeTruthy()
+  expect(within(header).getByRole('link', { name: /^Created by TinBui/ })).toBeTruthy()
+})
+
 test('says the product is loading until the API answers', async () => {
   await renderApp([http.get('/api/products/:id', () => new Promise<never>(() => {}))])
 

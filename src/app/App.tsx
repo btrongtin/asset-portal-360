@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DemoControlsPanel } from '@/features/demo-controls/ui/DemoControlsPanel'
@@ -7,6 +8,8 @@ import { useActiveExport } from '@/features/export/ui/use-active-export'
 import { useProduct } from '@/features/viewer/api/use-product'
 import { ProductViewer } from '@/features/viewer/ui/ProductViewer'
 import { VariantPicker } from '@/features/viewer/ui/VariantPicker'
+import { AuthorCredit } from './header/AuthorCredit'
+import { ThemeToggle } from './header/ThemeToggle'
 
 const PORTAL_NAME = 'Lumenfold Portal'
 const PRODUCT_ID = 'wrenmoor-sofa'
@@ -18,8 +21,13 @@ function Breadcrumb({ items }: { items: string[] }) {
         {items.map((item, index) => {
           const isFirst = index === 0
           const isLast = index === items.length - 1 && !isFirst
+          // Phones drop the current page (the h1 just below names it) so the header row keeps the credit;
+          // the portal name never shrinks, the middle crumb truncates.
           return (
-            <li key={item} className="flex min-w-0 items-center gap-2">
+            <li
+              key={item}
+              className={cn('flex items-center gap-2', isFirst ? 'shrink-0' : 'min-w-0', isLast && 'max-sm:hidden')}
+            >
               {!isFirst && <span aria-hidden="true">›</span>}
               <span
                 aria-current={isLast ? 'page' : undefined}
@@ -68,6 +76,8 @@ export function App() {
         {/* Wraps so that, on phones, the open Demo controls panel sits on its own row below. */}
         <div className="mx-auto flex max-w-(--container) flex-wrap items-center gap-x-3 px-(--gutter)">
           <Breadcrumb items={crumbs} />
+          <ThemeToggle />
+          <AuthorCredit />
           <DemoControlsPanel />
         </div>
       </header>
