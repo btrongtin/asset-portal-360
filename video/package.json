@@ -6,7 +6,7 @@
   "scripts": {
     "record": "node record/record.ts",
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts DemoVideo out/demo.mp4 --codec h264 --crf 23",
+    "render": "remotion render src/index.ts DemoVideo out/demo.mp4 --codec h264 --crf 18 --pixel-format yuv420p --color-space bt709",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
