@@ -1,3 +1,5 @@
+import { easeInOutCubic } from '../shared/easing.ts'
+
 export interface Point {
   x: number
   y: number
@@ -7,8 +9,6 @@ export interface TimedPoint extends Point {
   /** When the pointer should be here, since the drag started. */
   atMs: number
 }
-
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
 
 /**
  * A hand-paced drag: speeds up, then slows down before letting go, one point per display frame.

@@ -1,3 +1,4 @@
+import { easeInOutCubic } from '../../shared/easing.ts'
 import { type Box, markAt, type MarkId, type Timeline } from '../../shared/timeline.ts'
 import { type Cut, sceneStart, sourceMsToFrame } from './cuts.ts'
 
@@ -74,6 +75,13 @@ export function calloutsFor(timeline: Timeline, cuts: Cut[]): Callout[] {
   const sharp = frameOf(timeline, cuts, 'zoom-sharp')
   return [
     { text: '1600px loaded for this angle only', box: boxOf(timeline, 'zoom-sharp'), from: sharp, to: sharp + 50 },
+    // The gap between the two download captions: the tray is what to watch while the network is down.
+    {
+      text: 'Network cut from Demo controls',
+      box: boxOf(timeline, 'lost'),
+      from: frameOf(timeline, cuts, 'drop'),
+      to: frameOf(timeline, cuts, 'resumed'),
+    },
     {
       text: '206 Partial Content: resumed, not restarted',
       box: boxOf(timeline, 'log-shown'),
@@ -108,5 +116,76 @@ export function zoomTransform(
     scale,
     translateX: clamp(frame.width / 2 - scale * centreX, frame.width * (1 - scale), 0),
     translateY: clamp(frame.height / 2 - scale * centreY, frame.height * (1 - scale), 0),
+  }
+}
+
+export interface ZoomState {
+  scale: number
+  translateX: number
+  translateY: number
+}
+
+/** Frames a zoom takes to ease in, and again to ease out. */
+export const ZOOM_EASE_FRAMES = 10
+const IDENTITY: ZoomState = { scale: 1, translateX: 0, translateY: 0 }
+
+/** How far into a zoom `frame` is: 0 outside it, 1 while held, eased in between. */
+function zoomAmount(zoom: Zoom, frame: number): number {
+  if (frame <= zoom.from || frame >= zoom.to) return 0
+  const fromStart = (frame - zoom.from) / ZOOM_EASE_FRAMES
+  const toEnd = (zoom.to - frame) / ZOOM_EASE_FRAMES
+  return easeInOutCubic(Math.min(1, fromStart, toEnd))
+}
+
+/** The transform of the take at `frame`, blending from no zoom into the strongest active one. */
+export function currentZoom(zooms: Zoom[], frame: number, size: { width: number; height: number }): ZoomState {
+  let best: { zoom: Zoom; amount: number } | null = null
+  for (const zoom of zooms) {
+    const amount = zoomAmount(zoom, frame)
+    if (amount > 0 && (!best || amount > best.amount)) best = { zoom, amount }
+  }
+  if (!best) return IDENTITY
+  const full = zoomTransform(best.zoom.box, best.zoom.scale, size)
+  if (best.amount === 1) return full
+  return {
+    scale: 1 + (full.scale - 1) * best.amount,
+    translateX: full.translateX * best.amount,
+    translateY: full.translateY * best.amount,
+  }
+}
+
+/** A box as it appears on screen under a zoom. */
+export function zoomedBox(box: Box, zoom: ZoomState): Box {
+  return {
+    x: zoom.translateX + box.x * zoom.scale,
+    y: zoom.translateY + box.y * zoom.scale,
+    width: box.width * zoom.scale,
+    height: box.height * zoom.scale,
+  }
+}
+
+/**
+ * Where a callout's label goes: beside the box (right, then left), else below, else above,
+ * always kept inside the frame.
+ */
+export function placeLabel(
+  box: Box,
+  label: { width: number; height: number },
+  frame: { width: number; height: number },
+  gap = 16,
+): { x: number; y: number } {
+  const centredY = box.y + box.height / 2 - label.height / 2
+  const candidates = [
+    { x: box.x + box.width + gap, y: centredY },
+    { x: box.x - gap - label.width, y: centredY },
+    { x: box.x, y: box.y + box.height + gap },
+    { x: box.x, y: box.y - gap - label.height },
+  ]
+  const fits = ({ x, y }: { x: number; y: number }) =>
+    x >= 0 && y >= 0 && x + label.width <= frame.width && y + label.height <= frame.height
+  const spot = candidates.find(fits) ?? candidates[0]
+  return {
+    x: clamp(spot.x, 0, frame.width - label.width),
+    y: clamp(spot.y, 0, frame.height - label.height),
   }
 }
