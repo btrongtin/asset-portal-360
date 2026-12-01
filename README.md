@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/btrongtin/asset-portal-360/actions/workflows/ci.yml/badge.svg)](https://github.com/btrongtin/asset-portal-360/actions/workflows/ci.yml)
 
-**Live demo: <https://asset-portal-360.vercel.app/>** (works on your phone)
+**Live demo: <https://asset-portal-360.vercel.app/>** (also works on your phone)
 
 ## TL;DR
 
