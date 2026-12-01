@@ -5,6 +5,9 @@ test.each([
   [0, '0 B'],
   [950, '950 B'],
   [999, '999 B'],
+  // A measured speed is rarely a whole number of bytes.
+  [523.4567, '523 B'],
+  [999.6, '1 KB'],
   [1_000, '1 KB'],
   [1_500, '1.5 KB'],
   [15_234_567, '15.2 MB'],
