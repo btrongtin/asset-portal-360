@@ -57,13 +57,15 @@ export async function fileRequests(page: Page): Promise<LogRow[]> {
 
 export const tray = (page: Page): Locator => page.getByRole('region', { name: 'Export progress' })
 
-export type WebPreset = 'Web — WebP 1600px' | 'Web — WebP 800px'
+export type ExportPreset = 'Web — WebP 1600px' | 'Web — WebP 800px' | 'Print — PNG originals (demo data)'
 
 /**
- * Exports both colours in a web preset (a real zip) and waits until it can be downloaded.
- * 800px (about 1.5 MB) keeps the tests that cut a download short light enough to run in parallel.
+ * Exports both colours and waits until the export can be downloaded. The web presets are a real
+ * zip that the mock builds from the frames before the first byte (slow when many tests run at
+ * once); 800px (about 1.5 MB) keeps the tests that cut a download short light enough to run in
+ * parallel. Print is seeded demo data: no build, the first byte comes at once.
  */
-export async function readyExport(page: Page, preset: WebPreset = 'Web — WebP 1600px'): Promise<void> {
+export async function readyExport(page: Page, preset: ExportPreset = 'Web — WebP 1600px'): Promise<void> {
   await setSpeed(page, 'Packaging speed', 'Fast')
   await page.getByRole('button', { name: 'Export images' }).click()
   const dialog = page.getByRole('dialog', { name: 'Export images' })

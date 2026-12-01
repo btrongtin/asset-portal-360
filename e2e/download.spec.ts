@@ -41,11 +41,12 @@ test('downloads a real zip that unzips to 144 named frames', async ({ page }) =>
 
 test('shows percent, size and time left while downloading', async ({ page }) => {
   await setSpeed(page, 'Download speed', 'Slow')
-  await readyExport(page)
+  // About 160 s at this speed: long enough to read, and no zip to build before the first byte.
+  await readyExport(page, 'Print — PNG originals (demo data)')
   await clickDownload(page)
 
-  // The time left reads like formatDuration: `20 s`, `1 min 5 s`, `2 min` (a busy machine streams slower).
-  await expect(tray(page).getByText(/^\d+% of 11\.6 MB, about (\d+ min( \d+ s)?|\d+ s) left$/)).toBeVisible({
+  // The time left reads like formatDuration: `2 min 40 s`, `3 min` (a busy machine streams slower).
+  await expect(tray(page).getByText(/^\d+% of 80\.6 MB, about (\d+ min( \d+ s)?|\d+ s) left$/)).toBeVisible({
     timeout: 30_000,
   })
   await expect(tray(page).getByText(/^\d+(\.\d)? [KM]B downloaded at \d+(\.\d)? [KM]?B\/s$/)).toBeVisible()
