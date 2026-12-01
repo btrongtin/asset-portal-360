@@ -10,7 +10,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: 'node',
-      include: ['src/**/*.test.{ts,tsx}', 'tools/**/*.test.ts'],
+      include: ['src/**/*.test.{ts,tsx}', 'tools/**/*.test.ts', 'video/**/*.test.ts'],
       coverage: {
         provider: 'v8',
         include: COVERED,

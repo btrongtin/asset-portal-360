@@ -31,6 +31,8 @@ CLAUDE.md
 
 # Local tooling output
 tools/render/.cache/
+video/public/
+video/out/
 test-results/
 playwright-report/
 
