@@ -1,28 +1,30 @@
 /*
- * Design tokens (Coral, light). Colour, type, shape and easing live in
+ * Design tokens (Coral shape and type, re-tinted to linen and sage, light). Colour, type, shape and easing live in
  * @theme so each one is also a Tailwind utility (bg-paper, text-ink, …).
  * Hallmark's `accent` and `muted` collide with shadcn's names, so they are
  * exposed here as `signal` and `ink-3`.
  */
 @theme static {
-  --color-paper: oklch(97% 0.006 55);
-  --color-paper-2: oklch(94.5% 0.007 55);
-  --color-paper-3: oklch(91.5% 0.009 55);
-  --color-ink: oklch(21% 0.012 38);
-  --color-ink-2: oklch(29% 0.013 40);
-  --color-ink-3: oklch(47% 0.013 45);
-  --color-rule: oklch(87% 0.009 55);
-  --color-rule-2: oklch(81% 0.011 55);
-  --color-signal: oklch(74% 0.125 30);
-  --color-signal-strong: oklch(54% 0.165 29);
-  --color-focus: oklch(54% 0.17 30);
+  --color-paper: oklch(94.8% 0.015 94);
+  --color-paper-2: oklch(92.2% 0.018 92);
+  --color-paper-3: oklch(88.6% 0.024 91);
+  --color-ink: oklch(23.8% 0.004 145);
+  --color-ink-2: oklch(31% 0.007 140);
+  --color-ink-3: oklch(45% 0.012 120);
+  --color-rule: oklch(86% 0.02 90);
+  --color-rule-2: oklch(78.5% 0.03 89);
+  --color-signal: oklch(69.4% 0.054 139);
+  --color-signal-strong: oklch(54.3% 0.058 138);
+  --color-focus: oklch(48% 0.07 140);
   --color-error: oklch(50% 0.19 25);
   --color-success: oklch(48% 0.1 150);
-  --color-cotton: oklch(98.8% 0.0045 80);
+  --color-cotton: oklch(97.7% 0.006 85);
   --color-desk: oklch(94.3% 0.008 64);
-  --color-board: oklch(22% 0.011 40);
-  --color-board-type: oklch(96.5% 0.006 70);
-  --color-settled: oklch(55.5% 0.15 33);
+  /* The lit plate the frames sit on: light in both modes, like the photographs. */
+  --color-plate: oklch(98.8% 0.0045 80);
+  --color-board: oklch(54.3% 0.058 138);
+  --color-board-type: oklch(99% 0.004 90);
+  --color-settled: oklch(54.3% 0.058 138);
 
   --font-body: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-figure: "Geist Mono Variable", ui-monospace, monospace;
@@ -68,4 +70,34 @@
   --z-sticky: 200;
   --z-modal: 400;
   --z-toast: 500;
+}
+
+/*
+ * Dark mode: the same system re-derived, never inverted (hue fixed per token). Set by the toggle and by
+ * the inline script in index.html before the first paint. Elevation is lightness, so shadows become
+ * hairlines; the viewer's stage keeps its light plate (desk, plate) because the frames are light.
+ */
+[data-mode='dark'] {
+  --color-paper: oklch(17.5% 0.01 94);
+  --color-paper-2: oklch(21% 0.011 93);
+  --color-paper-3: oklch(25% 0.013 92);
+  --color-cotton: oklch(21.5% 0.01 90);
+  --color-ink: oklch(94% 0.008 94);
+  --color-ink-2: oklch(85% 0.01 94);
+  --color-ink-3: oklch(71% 0.013 100);
+  --color-rule: oklch(30% 0.012 92);
+  --color-rule-2: oklch(39% 0.015 90);
+  --color-signal: oklch(74% 0.045 139);
+  --color-signal-strong: oklch(66% 0.05 138);
+  --color-focus: oklch(74% 0.06 140);
+  --color-error: oklch(70% 0.15 25);
+  --color-success: oklch(74% 0.1 150);
+  --color-board: oklch(70% 0.05 138);
+  --color-board-type: oklch(17.5% 0.01 94);
+  --color-settled: oklch(66% 0.05 138);
+
+  --shadow-card: none;
+  --shadow-stock: inset 0 0 0 1px var(--color-rule-2);
+  --shadow-stock-lift: inset 0 0 0 1px var(--color-ink-3);
+  --shadow-press: inset 0 0 0 1px var(--color-rule-2), inset 0 1px 2px oklch(0% 0 0 / 0.35);
 }
