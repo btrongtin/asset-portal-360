@@ -33,3 +33,6 @@ CLAUDE.md
 tools/render/.cache/
 test-results/
 playwright-report/
+
+# Test coverage
+coverage/

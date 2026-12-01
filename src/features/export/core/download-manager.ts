@@ -80,6 +80,8 @@ export function createDownloadManager(opts: DownloadManagerOptions): DownloadMan
         }
         const from = bytes.size
         const opened = await openDownload({ url, from, etag, signal })
+        // Closing a refused answer takes time: a Cancel meanwhile must have the last word.
+        signal.throwIfAborted()
         if (opened.kind === 'restart') {
           bytes.reset()
           etag = null

@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { sleep } from '@/shared/lib/async'
-import { createFrameStore, type FetchBitmap } from './frame-store'
+import { createFrameStore, defaultFetchBitmap, type FetchBitmap } from './frame-store'
 import { buildPreloadOrder } from './preload-order'
 
 const URLS = Array.from({ length: 72 }, (_, i) => `/frames/${i}.webp`)
@@ -185,5 +185,30 @@ describe('createFrameStore', () => {
     for (const bitmap of bitmaps) expect(bitmap.close).toHaveBeenCalled()
     expect(late.close).toHaveBeenCalled()
     expect(store.get(0)).toBeUndefined()
+  })
+})
+
+describe('defaultFetchBitmap', () => {
+  test('decodes the frame the server sent', async () => {
+    const decoded = fakeBitmap()
+    const decode = vi.fn().mockResolvedValue(decoded)
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Uint8Array([1, 2, 3])))
+
+    await expect(defaultFetchBitmap('/frames/0.webp', new AbortController().signal)).resolves.toBe(decoded)
+    expect((decode.mock.calls[0][0] as Blob).size).toBe(3)
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  test('an error answer fails the frame, so it is retried rather than decoded', async () => {
+    const decode = vi.fn()
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<h1>Server error</h1>', { status: 500 }))
+
+    await expect(defaultFetchBitmap('/frames/9.webp', new AbortController().signal)).rejects.toThrow(/500/)
+    expect(decode).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 })

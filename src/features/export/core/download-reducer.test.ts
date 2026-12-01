@@ -117,6 +117,15 @@ describe('final states', () => {
     expect(state).toMatchObject({ phase: 'failed', error: 'The export is no longer available.' })
   })
 
+  test('a restart reported after the download ended changes nothing', () => {
+    const restart = { type: 'restarted', reason: 'range-not-supported', total: null } satisfies DownloadAction
+    for (const end of [{ type: 'cancelled' }, { type: 'completed' }, { type: 'failed', error: 'x' }] satisfies DownloadAction[]) {
+      const ended = run([{ type: 'started', total: 10 }, end])
+      expect(downloadReducer(ended, restart)).toBe(ended)
+    }
+    expect(downloadReducer(initialDownloadState, restart)).toBe(initialDownloadState)
+  })
+
   test('nothing but a start happens before the download starts', () => {
     expect(downloadReducer(initialDownloadState, { type: 'progress', received: 5 })).toBe(initialDownloadState)
     expect(downloadReducer(initialDownloadState, { type: 'completed' })).toBe(initialDownloadState)

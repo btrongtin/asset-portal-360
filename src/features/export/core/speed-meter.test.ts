@@ -38,3 +38,25 @@ test('reset forgets what it measured', () => {
   meter.add(1, 5000)
   expect(meter.bytesPerSecond()).toBeNull()
 })
+
+test('a stall slows the reading, and a whole window without bytes says nothing', () => {
+  const meter = createSpeedMeter(3000)
+  feed(meter, 50_000, 100, 2000) // 0.5 MB/s, then nothing arrives
+  const flowing = meter.bytesPerSecond(2000) ?? 0
+  expect(flowing).toBeCloseTo(500_000, -4)
+
+  const stalling = meter.bytesPerSecond(4000) ?? 0
+  expect(stalling).toBeGreaterThan(0)
+  expect(stalling).toBeLessThan(flowing)
+  // Still a (falling) reading until a whole window has passed since the last bytes…
+  expect(meter.bytesPerSecond(4900)).toBeGreaterThan(0)
+  expect(meter.bytesPerSecond(4900)).toBeLessThan(stalling)
+  // …and nothing once it has.
+  expect(meter.bytesPerSecond(5000)).toBeNull()
+})
+
+test('read at the time of the last bytes, it matches the reading without a time', () => {
+  const meter = createSpeedMeter(3000)
+  feed(meter, 50_000, 100, 4000)
+  expect(meter.bytesPerSecond(4000)).toBe(meter.bytesPerSecond())
+})

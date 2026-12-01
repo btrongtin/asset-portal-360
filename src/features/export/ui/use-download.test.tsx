@@ -52,6 +52,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   hook?.current.cancel()
+  vi.useRealTimers()
   cleanup()
   vi.restoreAllMocks()
   await network.disable()
@@ -165,4 +166,45 @@ test('a lost connection shows no speed while it waits', async () => {
   expect(dropped).toBe(true)
   expect(result.current.snapshot.speed).toBeNull()
   expect(result.current.snapshot.etaSeconds).toBeNull()
+})
+
+/** Polls with real timeouts until `done()` holds. */
+async function until(done: () => boolean, timeoutMs = 2000): Promise<void> {
+  for (let waited = 0; !done(); waited += 5) {
+    if (waited > timeoutMs) throw new Error('condition not reached')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+  }
+}
+
+test('a stall without an error slows the speed, then stops showing a speed and a time left', async () => {
+  // Only the clock the speed is read with and its once-a-second refresh are simulated
+  // (so Testing Library's waitFor, which polls with setInterval, is not used here).
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  let push: (bytes: number) => void = () => {}
+  const body = new ReadableStream<Uint8Array>({ start: (controller) => void (push = (n) => controller.enqueue(new Uint8Array(n))) })
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(body, { headers: { 'Content-Length': '10000000', ETag: '"stall"' } }),
+  )
+  const job: ExportJob = { id: 'stall', status: 'ready', processed: 1, total: 1, sizeBytes: 10_000_000, fileName: 'stall.zip' }
+  const result = render(job)
+  act(() => result.current.start())
+
+  // 0.5 MB/s for two seconds…
+  for (let i = 1; i <= 20; i++) {
+    push(50_000)
+    await until(() => result.current.snapshot.state.received === i * 50_000)
+    act(() => vi.advanceTimersByTime(100))
+  }
+  const flowing = result.current.snapshot
+  expect(flowing.speed).toBeGreaterThan(400_000)
+
+  // …then nothing, and no error either.
+  act(() => vi.advanceTimersByTime(1500))
+  const stalling = result.current.snapshot
+  expect(stalling.speed).toBeLessThan(flowing.speed ?? 0)
+  expect(stalling.etaSeconds).toBeGreaterThan(flowing.etaSeconds ?? Infinity)
+
+  act(() => vi.advanceTimersByTime(2000))
+  expect(result.current.snapshot).toMatchObject({ speed: null, etaSeconds: null })
+  expect(result.current.snapshot.state).toMatchObject({ phase: 'downloading', received: 1_000_000 })
 })

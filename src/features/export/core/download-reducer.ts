@@ -58,19 +58,15 @@ function fresh(total: number | null, restartReason: DownloadState['restartReason
 /**
  * Pure download state machine. Progress only moves forward within one transfer
  * (a restart is the one way back to 0), and once a download is completed,
- * cancelled or failed only a new start changes it.
+ * cancelled or failed only a new start changes it: not even a late restart.
  */
 export function downloadReducer(state: DownloadState, action: DownloadAction): DownloadState {
-  switch (action.type) {
-    case 'started':
-      return fresh(action.total, null)
-    case 'restarted':
-      return fresh(action.total, action.reason)
-  }
-
+  if (action.type === 'started') return fresh(action.total, null)
   if (state.phase === 'idle' || FINAL.includes(state.phase)) return state
 
   switch (action.type) {
+    case 'restarted':
+      return fresh(action.total, action.reason)
     case 'size-known':
       return { ...state, total: action.total }
     case 'progress':

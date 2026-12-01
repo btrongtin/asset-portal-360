@@ -7,7 +7,13 @@ import { browserStorage } from '@/shared/lib/storage'
 import { createStore, type Store } from '@/shared/lib/store'
 import { exportFileUrl } from '../api/exports-api'
 import { createDownloadManager, type DownloadManager } from '../core/download-manager'
-import { type DownloadAction, type DownloadPhase, downloadReducer, initialDownloadState } from '../core/download-reducer'
+import {
+  type DownloadAction,
+  type DownloadPhase,
+  type DownloadState,
+  downloadReducer,
+  initialDownloadState,
+} from '../core/download-reducer'
 import { clearActiveExport, markDownloading } from '../core/export-storage'
 import { createSpeedMeter } from '../core/speed-meter'
 import type { DownloadSnapshot } from '../core/tray-view'
@@ -17,6 +23,9 @@ const IDLE_STORE: Store<DownloadSnapshot> = createStore(IDLE)
 
 /** The phases in which the manager is working (paused waits for the user). */
 const ACTIVE_PHASES: readonly DownloadPhase[] = ['downloading', 'waiting-for-network', 'retrying']
+
+/** How often the speed and time left are read again while no bytes arrive. */
+const SPEED_REFRESH_MS = 1000
 
 /** Actions after which the bytes no longer flow at the measured pace. */
 const BREAKS_PACE: readonly DownloadAction['type'][] = ['started', 'restarted', 'interrupted', 'resumed']
@@ -36,15 +45,26 @@ function createDownloadSession(exportId: string, fileName: string, connectivity:
   const store = createStore(IDLE)
   const meter = createSpeedMeter()
 
+  let refresh: ReturnType<typeof setInterval> | undefined
+
+  /** Speed and time left as of now: read again every second, a stall shows instead of freezing. */
+  const publish = (state: DownloadState) => {
+    const speed = state.phase === 'downloading' ? meter.bytesPerSecond(performance.now()) : null
+    const etaSeconds = speed !== null && state.total !== null ? Math.max(0, state.total - state.received) / speed : null
+    store.set({ state, speed, etaSeconds })
+    if (state.phase !== 'downloading') {
+      clearInterval(refresh)
+      refresh = undefined
+    } else refresh ??= setInterval(() => publish(store.get().state), SPEED_REFRESH_MS)
+  }
+
   const dispatch = (action: DownloadAction) => {
     const previous = store.get().state
     if (action.type === 'progress') meter.add(Math.max(0, action.received - previous.received), performance.now())
     else if (BREAKS_PACE.includes(action.type)) meter.reset()
 
     const state = downloadReducer(previous, action)
-    const speed = state.phase === 'downloading' ? meter.bytesPerSecond() : null
-    const etaSeconds = speed !== null && state.total !== null ? Math.max(0, state.total - state.received) / speed : null
-    store.set({ state, speed, etaSeconds })
+    publish(state)
 
     // Side effects follow the state, not the action: a late 'completed' after a cancel changes nothing.
     if (state.phase === 'completed' && previous.phase !== 'completed') {
@@ -77,7 +97,8 @@ export interface UseDownloadResult {
   active: boolean
   start(): void
   resume(): void
-  cancel(): void
+  /** Stops the download; false when the file was already complete (nothing left to cancel). */
+  cancel(): boolean
 }
 
 /**
@@ -115,6 +136,11 @@ export function useDownload(
     active: ACTIVE_PHASES.includes(phase),
     start: () => session?.start(),
     resume: () => session?.manager.resume(),
-    cancel: () => session?.manager.cancel(),
+    cancel: () => {
+      // Read the live state: the file may have completed since this render.
+      if (session?.store.get().state.phase === 'completed') return false
+      session?.manager.cancel()
+      return true
+    },
   }
 }

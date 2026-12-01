@@ -391,6 +391,33 @@ describe('createViewerController', () => {
   })
 
   describe('pointer wiring', () => {
+    test('moves inside one frame step neither notify nor redraw, so a drag never re-renders per pixel', () => {
+      const canvas = createWideCanvas()
+      const states: ViewerState[] = []
+      controller = createViewerController({
+        canvas,
+        frames: { low: LOW, high: HIGH },
+        label: 'Rotate',
+        fetchBitmap: fetchOnly([]),
+        onState: (state) => states.push(state),
+      })
+      flushFrames()
+      states.length = 0
+      const setAttribute = vi.spyOn(canvas, 'setAttribute')
+
+      pointer(canvas, 'pointerdown', 100)
+      for (const x of [101, 102, 103, 104]) pointer(canvas, 'pointermove', x)
+
+      expect(states).toEqual([])
+      expect(setAttribute).not.toHaveBeenCalled()
+      expect(rafCallbacks.size).toBe(0)
+
+      // A whole frame step (10 px on this canvas) is one change, drawn on the next animation frame.
+      pointer(canvas, 'pointermove', 110)
+      expect(states.map((state) => state.angle)).toEqual([355])
+      expect(rafCallbacks.size).toBe(1)
+    })
+
     test('ignores buttons other than the main one', () => {
       const canvas = createWideCanvas()
       controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
@@ -673,6 +700,27 @@ describe('createViewerController', () => {
       expect(firstFjord).toBeGreaterThan(closed)
     })
 
+    test("aborts the old colour's frame requests, and one that still arrives is closed, never drawn", async () => {
+      const net = controllableFetch()
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      const stone = net.urls().map((url) => net.find(url))
+      expect(stone).toHaveLength(6)
+
+      controller.setVariant(FJORD)
+      expect(stone.every((request) => request?.signal.aborted)).toBe(true)
+      const late = fakeBitmap()
+      net.resolve(STONE.low[0], late)
+      net.resolve(FJORD.low[0], fakeBitmap())
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(FJORD.low[0])
+      })
+
+      expect(late.close).toHaveBeenCalled()
+      expect(net.urls().slice(6).every((url) => url.startsWith('/fjord/'))).toBe(true)
+    })
+
     test('drops a hi-res result that arrives after setVariant()', async () => {
       useFakeTimeouts()
       const net = controllableFetch()
@@ -831,6 +879,49 @@ describe('createViewerController', () => {
 
       expect(canvas.width).toBe(500)
       expect(context.drawImage).toHaveBeenCalledTimes(1)
+    })
+
+    test('follows a pixel ratio change that keeps the CSS size, e.g. moving to another screen', async () => {
+      // Each matchMedia query keeps its change listeners, so the test can play the browser.
+      const listeners = new Map<string, Set<EventListener>>()
+      vi.stubGlobal('matchMedia', (media: string) => {
+        const set = listeners.get(media) ?? new Set<EventListener>()
+        listeners.set(media, set)
+        return {
+          media,
+          matches: true,
+          addEventListener: (_type: string, listener: EventListener) => set.add(listener),
+          removeEventListener: (_type: string, listener: EventListener) => set.delete(listener),
+        }
+      })
+      const screenChange = (media: string) => {
+        for (const listener of [...(listeners.get(media) ?? [])]) listener(new Event('change'))
+      }
+      vi.stubGlobal('devicePixelRatio', 1)
+      const canvas = createCanvas()
+      vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ width: 500, height: 300 } as DOMRect)
+      controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([0]) })
+      resizeObservers[0].callback([{ contentRect: { width: 500, height: 300 } } as ResizeObserverEntry], {} as ResizeObserver)
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(LOW[0])
+      })
+      expect(canvas.width).toBe(500)
+      context.drawImage.mockClear()
+
+      vi.stubGlobal('devicePixelRatio', 2)
+      screenChange('(resolution: 1dppx)')
+
+      expect([canvas.width, canvas.height]).toEqual([1000, 600])
+      expect(context.drawImage).toHaveBeenCalledTimes(1)
+
+      // It keeps listening at the new ratio, and stops on dispose.
+      vi.stubGlobal('devicePixelRatio', 1)
+      screenChange('(resolution: 2dppx)')
+      expect(canvas.width).toBe(500)
+      controller.dispose()
+      controller = null
+      expect([...listeners.values()].every((set) => set.size === 0)).toBe(true)
     })
   })
 })

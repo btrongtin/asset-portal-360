@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Request, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
@@ -130,12 +130,46 @@ test('pinch with two touch pointers zooms in', async ({ page }) => {
   await expect(viewer).toHaveAttribute('aria-valuenow', '0')
 })
 
+/**
+ * Alpha of the canvas at the four inner edges of where the 16:10 image sits. The frames are
+ * opaque, so 255 everywhere means the zoomed view stays inside the image; a view panned past
+ * an edge leaves that side of the image box transparent.
+ */
+function imageEdgeAlpha(canvas: HTMLCanvasElement): number[] {
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('no 2d context')
+  const fit = Math.min(canvas.width / 1600, canvas.height / 1000)
+  const [w, h] = [1600 * fit, 1000 * fit]
+  const [x, y] = [(canvas.width - w) / 2, (canvas.height - h) / 2]
+  const inset = 3
+  return [
+    [x + w - inset, y + h / 2],
+    [x + inset, y + h / 2],
+    [x + w / 2, y + inset],
+    [x + w / 2, y + h - inset],
+  ].map(([px, py]) => context.getImageData(Math.floor(px), Math.floor(py), 1, 1).data[3])
+}
+
 test('keeps zoom and clamps after viewport resize', async ({ page }) => {
   const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
   await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
   await page.getByRole('button', { name: 'Zoom in' }).click()
   await page.getByRole('button', { name: 'Zoom in' }).click()
   await expect(viewer).toHaveAttribute('data-scale', '2.25')
+  // Pan towards the right edge, much further than the image goes.
+  await viewer.evaluate((canvas) => {
+    const rect = canvas.getBoundingClientRect()
+    const y = rect.top + rect.height / 2
+    const fire = (type: string, clientX: number) =>
+      canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, clientX, clientY: y, bubbles: true }))
+    fire('pointerdown', rect.right - 10)
+    fire('pointermove', rect.left - 2 * rect.width)
+    fire('pointerup', rect.left - 2 * rect.width)
+  })
+  await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\/frame-00\.webp$/)
+  // The pan is painted on the next animation frame: read the canvas after it.
+  await viewer.evaluate(() => new Promise(requestAnimationFrame))
+  expect(await viewer.evaluate(imageEdgeAlpha)).toEqual([255, 255, 255, 255])
 
   await page.setViewportSize({ width: 390, height: 844 })
 
@@ -145,6 +179,8 @@ test('keeps zoom and clamps after viewport resize', async ({ page }) => {
   await expect.poll(() => viewer.evaluate((canvas: HTMLCanvasElement) => canvas.clientWidth)).toBeLessThan(390)
   await expect(viewer).toHaveAttribute('data-scale', '2.25')
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\/frame-00\.webp$/)
+  // Redrawn at the new size, the zoomed view still lies inside the image.
+  expect(await viewer.evaluate(imageEdgeAlpha)).toEqual([255, 255, 255, 255])
 })
 
 test('desktop retina upgrades to 1600px after idle', async ({ page }, testInfo) => {
@@ -159,8 +195,8 @@ test('desktop retina upgrades to 1600px after idle', async ({ page }, testInfo) 
   await page.mouse.down()
   await page.mouse.move(box.x + 160, y, { steps: 4 })
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/800\//)
-  await page.waitForTimeout(400)
 
+  // Held still with the button down: the 1600px frame replaces it once the idle time has passed.
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/1600\//)
   await page.mouse.up()
 })
@@ -176,7 +212,9 @@ test('a phone at 1x never downloads 1600px frames', async ({ page }, testInfo) =
   await expect(viewer).toHaveAttribute('data-drawn-src', /frame-00/)
   await viewer.focus()
   await page.keyboard.press('ArrowRight')
+  await expect(viewer).toHaveAttribute('aria-valuenow', '5')
 
+  // Nothing to wait for: proving that no request follows needs a window past the 200 ms idle time.
   await page.waitForTimeout(600)
   expect(hires).toEqual([])
 })
@@ -212,6 +250,11 @@ test('rapid variant switching ends on the last choice', async ({ page }) => {
     if (message.type() === 'error') errors.push(message.text())
   })
   page.on('pageerror', (error) => errors.push(error.message))
+  // Frame requests sent and not yet answered (the mock fetches frames from the host).
+  const inFlight = new Set<Request>()
+  page.on('request', (request) => void (request.url().includes('/frame-') && inFlight.add(request)))
+  page.on('requestfinished', (request) => void inFlight.delete(request))
+  page.on('requestfailed', (request) => void inFlight.delete(request))
   const viewer = page.getByRole('slider', { name: 'Rotate Wrenmoor Sofa' })
   // 800 or, once the idle sharpening has run (desktop at DPR 2), 1600.
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/stone\/(800|1600)\/frame-00/)
@@ -223,8 +266,11 @@ test('rapid variant switching ends on the last choice', async ({ page }) => {
 
   await expect(colours.getByRole('radio', { name: 'Fjord' })).toHaveAttribute('aria-checked', 'true')
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\//)
-  // Give any late response of an earlier switch the time to land: it must not be drawn.
-  await page.waitForTimeout(500)
+  // Every Stone frame request of the earlier switches has landed (or failed) by now…
+  const stoneInFlight = () => [...inFlight].map((request) => request.url()).filter((url) => url.includes('/stone/'))
+  await expect.poll(stoneInFlight, { timeout: 15_000 }).toEqual([])
+  await viewer.evaluate(() => new Promise(requestAnimationFrame))
+  // …and none of them was drawn.
   await expect(viewer).toHaveAttribute('data-drawn-src', /\/fjord\//)
   expect(errors).toEqual([])
 })
