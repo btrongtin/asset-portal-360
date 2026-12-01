@@ -5,6 +5,15 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Wrenmoor Sofa · Lumenfold Portal</title>
+    <meta name="description" content="Turn a photoreal sofa 360°, zoom into the fabric, then export the image set with a download that resumes after a lost connection." />
+    <!-- Light or dark before the first paint; same rule as resolveMode() in src/shared/theme/theme-mode.ts. -->
+    <script>
+      var stored = null
+      try { stored = localStorage.getItem('ui:mode') } catch (e) {}
+      var mode = stored === 'light' || stored === 'dark' ? stored : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      document.documentElement.dataset.mode = mode
+      document.documentElement.style.colorScheme = mode
+    </script>
   </head>
   <body>
     <div id="root"></div>
