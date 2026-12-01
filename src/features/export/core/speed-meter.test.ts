@@ -48,7 +48,11 @@ test('a stall slows the reading, and a whole window without bytes says nothing',
   const stalling = meter.bytesPerSecond(4000) ?? 0
   expect(stalling).toBeGreaterThan(0)
   expect(stalling).toBeLessThan(flowing)
-  expect(meter.bytesPerSecond(5100)).toBeNull()
+  // Still a (falling) reading until a whole window has passed since the last bytes…
+  expect(meter.bytesPerSecond(4900)).toBeGreaterThan(0)
+  expect(meter.bytesPerSecond(4900)).toBeLessThan(stalling)
+  // …and nothing once it has.
+  expect(meter.bytesPerSecond(5000)).toBeNull()
 })
 
 test('read at the time of the last bytes, it matches the reading without a time', () => {

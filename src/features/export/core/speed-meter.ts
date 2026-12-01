@@ -16,6 +16,8 @@ export interface SpeedMeter {
 /** Download speed from the bytes that really arrived over the last `windowMs`. */
 export function createSpeedMeter(windowMs = 3000): SpeedMeter {
   let samples: { bytes: number; t: number }[] = []
+  /** When the first bytes since the last reset arrived. */
+  let firstT: number | null = null
 
   /** Index of the sample that marks where the window ending at `now` begins. */
   function windowStart(now: number): number {
@@ -26,20 +28,23 @@ export function createSpeedMeter(windowMs = 3000): SpeedMeter {
 
   return {
     add(bytes, t) {
+      firstT ??= t
       samples.push({ bytes, t })
       // Keep one sample at or before the window start: it marks where the window's bytes begin.
       samples = samples.slice(windowStart(t))
     },
     bytesPerSecond(now = samples.at(-1)?.t ?? 0) {
+      const last = samples.at(-1)
+      if (firstT === null || !last || last.t - firstT < MIN_SPAN_MS) return null
       const inWindow = samples.slice(windowStart(now))
+      // Only the marker left: nothing arrived during the whole window.
       if (inWindow.length < 2) return null
-      const span = now - inWindow[0].t
-      if (inWindow[inWindow.length - 1].t - inWindow[0].t < MIN_SPAN_MS) return null
       const bytes = inWindow.slice(1).reduce((sum, sample) => sum + sample.bytes, 0)
-      return (bytes / span) * 1000
+      return (bytes / (now - inWindow[0].t)) * 1000
     },
     reset() {
       samples = []
+      firstT = null
     },
   }
 }
