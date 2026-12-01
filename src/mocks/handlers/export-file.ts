@@ -18,7 +18,7 @@ function rangeStart(header: string | null): number | null {
 
 /**
  * GET /api/exports/:id/file: the export file, streamed at the Demo controls speed,
- * resumable with `Range: bytes=N-` + `If-Range: <ETag>` (demo-scope §3).
+ * resumable with `Range: bytes=N-` + `If-Range: <ETag>`.
  */
 export function exportFileHandlers(ctx: MockServerContext): RequestHandler[] {
   const db = createMockDb(ctx.storage)

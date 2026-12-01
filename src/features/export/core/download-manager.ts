@@ -56,7 +56,7 @@ function waitForOnline(connectivity: ConnectivityMonitor, signal: AbortSignal): 
 }
 
 /**
- * One resumable download (demo-scope §2). Keeps the bytes received across attempts;
+ * One resumable download. Keeps the bytes received across attempts;
  * any error while reading counts as a lost connection: offline → wait for the network,
  * online → retry with backoff, then pause. A resume appends only when the server
  * continues the same file at the right byte, otherwise it starts over and says why.
