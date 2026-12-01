@@ -7,7 +7,7 @@ const kebab = (key: string) => key.replace(/([a-z])([A-Z0-9])/g, '$1-$2').toLowe
 
 describe('theme', () => {
   it.each(Object.entries(COLORS))('uses the app token for %s', (key, value) => {
-    const match = new RegExp(`--color-${kebab(key)}:\s*([^;]+);`).exec(tokens)
+    const match = new RegExp(`--color-${kebab(key)}:\\s*([^;]+);`).exec(tokens)
     expect(match?.[1].trim()).toBe(value)
   })
 
