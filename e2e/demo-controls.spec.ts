@@ -35,7 +35,10 @@ test('settings survive a reload, and Reset demo restores the defaults', async ({
   const speed = (await demoControls(page)).getByRole('radiogroup', { name: 'Download speed' })
   await expect(speed.getByRole('radio', { name: 'Slow' })).toHaveAttribute('aria-checked', 'true')
 
+  // Reset demo reloads the page: wait for that load, or the checks below could still read the old page.
+  const reloaded = page.waitForEvent('load')
   await (await demoControls(page)).getByRole('button', { name: 'Reset demo' }).click()
+  await reloaded
   await expect(page.getByRole('heading', { level: 1, name: 'Wrenmoor Sofa' })).toBeVisible()
   const reset = (await demoControls(page)).getByRole('radiogroup', { name: 'Download speed' })
   await expect(reset.getByRole('radio', { name: 'Normal' })).toHaveAttribute('aria-checked', 'true')
