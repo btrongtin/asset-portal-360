@@ -105,8 +105,9 @@ All logic lives in plain TypeScript modules with unit tests next to them (`src/f
   2 MB/s), small enough for a phone's memory. The web estimates (11.6 MB and 1.5 MB) are exact, from a manifest of
   frame sizes.
 - **The frontend never builds an image URL.** Every frame URL comes from the product API, so moving the frames to
-  object storage with signed URLs changes the API, not the viewer. Vercel caches `/assets/*` for a year
-  (`vercel.json`); since frame names are not hashed, production would serve versioned frame URLs.
+  object storage with signed URLs changes the API, not the viewer. Vercel caches the hashed JS, CSS and fonts
+  for a year (`vercel.json`); frame names are not hashed, so frames keep the default revalidation (production would
+  serve versioned frame URLs and cache those for good).
 - **Viewer memory.** It rotates with 800 px frames everywhere (about 115 MB decoded); after ~200 ms without
   movement it fetches the 1600 px frame of the current angle only, if the screen needs it. Loading every frame at
   1600 px would take about 460 MB. Frames load in priority order (first, every 8th, every 4th…) with at most 6
@@ -155,7 +156,8 @@ Every "must have" of the scope and every "common mistake" on its list (state upd
 colours mixing, leaks after unmount, progress past 100%, resuming without checking `206`/`ETag`, polling that
 never stops…) maps to a named test. Tests written for existing behaviour were checked by breaking that behaviour.
 
-**Real devices** (production URL, every step in [the TL;DR](#tldr)):
+**Real devices** (production URL; view, inspect, switch colours, export, download, and the failure cases from Demo
+controls: lost connection, packaging error, no resume, reload, cancel):
 
 | Device | Browser | Result |
 |---|---|---|
@@ -176,11 +178,12 @@ rules, the split between server and client state, the viewer's colour switch and
 byte-identical zip. I read UI components and test scaffolding less closely, relying on tests and reviews. I ran the
 device checks.
 
-Guardrails: test-first on every task; every deviation from the plan written down with its cost; a separate AI
-reviewer read each milestone's whole branch, and 21 of its findings were fixed, each with a test that failed first.
-What they caught, for example: blank frames from the path tracer losing its GPU context, a render resume that
-trusted half-written files, a speed display that vanished too early, and an end-to-end test that was flaky under
-load.
+Guardrails: code written test-first; every deviation from the plan written down with its cost, smaller behaviour
+calls included; and at the end of most milestones a separate AI reviewer with no memory of the work read the whole
+branch. Its findings were fixed with a test that failed first, or that was shown to fail by breaking the code. The
+reviewer caught, for example, a render resume that trusted half-written files and a speed display that vanished
+too early; the AI's own checks caught blank frames from the path tracer and an end-to-end test that was flaky
+under load.
 
 ## Next steps
 
