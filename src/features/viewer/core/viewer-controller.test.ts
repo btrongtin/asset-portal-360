@@ -391,6 +391,33 @@ describe('createViewerController', () => {
   })
 
   describe('pointer wiring', () => {
+    test('moves inside one frame step neither notify nor redraw, so a drag never re-renders per pixel', () => {
+      const canvas = createWideCanvas()
+      const states: ViewerState[] = []
+      controller = createViewerController({
+        canvas,
+        frames: { low: LOW, high: HIGH },
+        label: 'Rotate',
+        fetchBitmap: fetchOnly([]),
+        onState: (state) => states.push(state),
+      })
+      flushFrames()
+      states.length = 0
+      const setAttribute = vi.spyOn(canvas, 'setAttribute')
+
+      pointer(canvas, 'pointerdown', 100)
+      for (const x of [101, 102, 103, 104]) pointer(canvas, 'pointermove', x)
+
+      expect(states).toEqual([])
+      expect(setAttribute).not.toHaveBeenCalled()
+      expect(rafCallbacks.size).toBe(0)
+
+      // A whole frame step (10 px on this canvas) is one change, drawn on the next animation frame.
+      pointer(canvas, 'pointermove', 110)
+      expect(states.map((state) => state.angle)).toEqual([355])
+      expect(rafCallbacks.size).toBe(1)
+    })
+
     test('ignores buttons other than the main one', () => {
       const canvas = createWideCanvas()
       controller = createViewerController({ canvas, frames: { low: LOW, high: HIGH }, label: 'Rotate', fetchBitmap: fetchOnly([]) })
@@ -671,6 +698,27 @@ describe('createViewerController', () => {
       const firstFjord = events.findIndex((event) => event.startsWith('fetch /fjord/'))
       expect(closed).toBeGreaterThan(-1)
       expect(firstFjord).toBeGreaterThan(closed)
+    })
+
+    test("aborts the old colour's frame requests, and one that still arrives is closed, never drawn", async () => {
+      const net = controllableFetch()
+      const canvas = createCanvas()
+      controller = createViewerController({ canvas, frames: STONE, label: 'Rotate', fetchBitmap: net.fetchBitmap })
+      const stone = net.urls().map((url) => net.find(url))
+      expect(stone).toHaveLength(6)
+
+      controller.setVariant(FJORD)
+      expect(stone.every((request) => request?.signal.aborted)).toBe(true)
+      const late = fakeBitmap()
+      net.resolve(STONE.low[0], late)
+      net.resolve(FJORD.low[0], fakeBitmap())
+      await vi.waitFor(() => {
+        flushFrames()
+        expect(canvas.dataset.drawnSrc).toBe(FJORD.low[0])
+      })
+
+      expect(late.close).toHaveBeenCalled()
+      expect(net.urls().slice(6).every((url) => url.startsWith('/fjord/'))).toBe(true)
     })
 
     test('drops a hi-res result that arrives after setVariant()', async () => {
