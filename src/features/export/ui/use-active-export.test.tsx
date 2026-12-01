@@ -97,3 +97,29 @@ test('Cancel while the connection is lost does not claim the export is cancelled
   expect(log.entries.get().filter((e) => e.method === 'DELETE').map((e) => e.status)).toEqual([204, 'network-error'])
   vi.restoreAllMocks()
 })
+
+test('a Cancel that lands once the file is saved changes nothing', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} }))
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  control.settings.set((s) => ({ ...s, downloadSpeed: 'slow' }))
+  const { exportId } = await createExport(request, 'key-4')
+  saveActiveExport(browserStorage(), { exportId, request, downloading: false })
+  now += 10 * 60_000
+  const { result } = renderHook(() => useActiveExport(), { wrapper })
+  await waitFor(() => expect(result.current.view?.kind).toBe('ready'))
+  act(() => result.current.startDownload())
+  await waitFor(() => expect(result.current.view?.kind).toBe('downloading'))
+  // The Cancel the user pressed while the tray still showed the download…
+  const cancelFromTheTray = result.current.cancel
+
+  // …is handled only after the last byte arrived and the file was saved.
+  act(() => control.settings.set((s) => ({ ...s, downloadSpeed: 'fast' })))
+  await waitFor(() => expect(result.current.view?.kind).toBe('downloaded'))
+  act(() => cancelFromTheTray())
+
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(result.current.view?.kind).toBe('downloaded')
+  expect(result.current.cancelling).toBe(false)
+  expect(log.entries.get().some((e) => e.method === 'DELETE')).toBe(false)
+  vi.restoreAllMocks()
+})

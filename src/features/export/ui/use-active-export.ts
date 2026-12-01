@@ -61,7 +61,8 @@ export function useActiveExport() {
     /** Cancels for real in both stages: aborts the download, then deletes the job on the server. */
     cancel: () => {
       if (!entry) return
-      if (view?.kind === 'downloading' || view?.kind === 'paused') download.cancel()
+      // A Cancel pressed as the last byte arrived finds the file saved: keep it, delete nothing.
+      if ((view?.kind === 'downloading' || view?.kind === 'paused') && !download.cancel()) return
       cancel.mutate(entry.exportId)
     },
     startDownload: download.start,

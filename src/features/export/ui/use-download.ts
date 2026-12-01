@@ -77,7 +77,8 @@ export interface UseDownloadResult {
   active: boolean
   start(): void
   resume(): void
-  cancel(): void
+  /** Stops the download; false when the file was already complete (nothing left to cancel). */
+  cancel(): boolean
 }
 
 /**
@@ -115,6 +116,11 @@ export function useDownload(
     active: ACTIVE_PHASES.includes(phase),
     start: () => session?.start(),
     resume: () => session?.manager.resume(),
-    cancel: () => session?.manager.cancel(),
+    cancel: () => {
+      // Read the live state: the file may have completed since this render.
+      if (session?.store.get().state.phase === 'completed') return false
+      session?.manager.cancel()
+      return true
+    },
   }
 }
