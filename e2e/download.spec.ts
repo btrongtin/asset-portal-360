@@ -86,7 +86,7 @@ const RESTARTS = [
 
 for (const { name, label, reason } of RESTARTS) {
   test(`restarts with a reason when ${name}`, async ({ page }) => {
-      await setSpeed(page, 'Download speed', 'Slow')
+    await setSpeed(page, 'Download speed', 'Slow')
     await setSwitch(page, label, true)
     await readyExport(page, 'Web — WebP 800px')
     const { saved } = await startDownload(page)
@@ -145,6 +145,7 @@ test('cancel during download stops the transfer', async ({ page }) => {
   await tray(page).getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('status')).toHaveText('Export cancelled.')
   const atCancel = await fileRequests(page)
+  // Nothing to wait for: proving the transfer stays stopped needs a window (several chunks at this speed).
   await page.waitForTimeout(1000)
   expect(await fileRequests(page)).toEqual(atCancel)
   // The job is cancelled on the server too.
