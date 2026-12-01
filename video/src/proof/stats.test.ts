@@ -5,8 +5,10 @@ import { LINKS, STATS } from './stats.ts'
 const readme = readFileSync(new URL('../../../README.md', import.meta.url), 'utf8')
 
 describe('proof stats', () => {
-  it('quotes the test counts the README states', () => {
+  it('quotes the test counts the README states, in its summary and in its testing table', () => {
     expect(readme).toContain(`${STATS.unitTests} unit tests and ${STATS.e2eTests} end-to-end tests`)
+    expect(readme).toContain(`| ${STATS.unitTests} tests for the app`)
+    expect(readme).toContain(`| ${STATS.e2eTests} tests on desktop Chrome`)
   })
 
   it('quotes the Lighthouse scores the README states', () => {

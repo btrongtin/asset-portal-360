@@ -147,8 +147,8 @@ All logic lives in plain TypeScript modules with unit tests next to them (`src/f
 
 | | Result |
 |---|---|
-| Unit (`npm run test:coverage`) | 476 tests; lines covered: export logic 100%, viewer logic 99.4%, shared 98.8%, mock server 96.6%; CI fails below 90% |
-| End-to-end (`npm run e2e`) | 46 tests on desktop Chrome (retina) and an emulated iPhone 15; 3 runs in a row with 0 flaky; also passes against the production URL |
+| Unit (`npm run test:coverage`) | 476 tests for the app, plus 62 for the demo-video tooling in `video/`; lines covered: export logic 100%, viewer logic 99.4%, shared 98.8%, mock server 96.6%; CI fails below 90% |
+| End-to-end (`npm run e2e`) | 48 tests on desktop Chrome (retina) and an emulated iPhone 15; 3 runs in a row with 0 flaky; also passes against the production URL |
 | CI | lint, typecheck, unit + coverage, end-to-end, on every PR |
 | Lighthouse 13.6, mobile, production, median of 3 | Performance 98, Accessibility 100, Best Practices 100 |
 
