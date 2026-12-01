@@ -23,16 +23,21 @@ let network: MockNetwork
 let control: DemoControl
 let now: number
 let jobRequests: number
+/** Answers a job poll instead of the mock server while set. */
+let override: (() => Response | undefined) | null
 
 beforeEach(async () => {
   now = 1_000_000
   jobRequests = 0
+  override = null
   const ctx = createTestContext({ now: () => now })
   control = ctx.control
   control.settings.set((s) => ({ ...s, packagingSpeed: 'fast' }))
   // Counts job polls, then falls through to the real handler.
   const countPolls = http.get('/api/exports/:id', ({ params }) => {
-    if (params.id !== 'estimate') jobRequests++
+    if (params.id === 'estimate') return undefined
+    jobRequests++
+    return override?.()
   })
   network = createMockNetwork([countPolls, ...createHandlers(ctx)])
   await network.enable()
@@ -177,4 +182,47 @@ test('stops polling on unmount', async () => {
   const pollsAtUnmount = jobRequests
   await sleep(100)
   expect(jobRequests).toBe(pollsAtUnmount)
+})
+
+test('a refused poll other than 404 or 410 keeps polling', async () => {
+  const exportId = await startJob()
+  let refusals = 3
+  override = () => (refusals-- > 0 ? new Response(null, { status: 429 }) : undefined)
+  now += LONG_AFTER
+  const { result } = renderHook(() => useExportJob(exportId, { intervalMs: 20 }), { wrapper })
+
+  await waitFor(() => expect(result.current.job?.status).toBe('ready'))
+  expect(result.current.error).toBeNull()
+})
+
+test('an unreadable answer keeps polling', async () => {
+  const exportId = await startJob()
+  let broken = 2
+  override = () => (broken-- > 0 ? new Response('<html>portal</html>', { status: 200 }) : undefined)
+  now += LONG_AFTER
+  const { result } = renderHook(() => useExportJob(exportId, { intervalMs: 20 }), { wrapper })
+
+  await waitFor(() => expect(result.current.job?.status).toBe('ready'))
+  expect(result.current.error).toBeNull()
+})
+
+test('410 also means the job is gone', async () => {
+  override = () => new Response(null, { status: 410 })
+  const { result } = renderHook(() => useExportJob('expired', { intervalMs: 20 }), { wrapper })
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 410 }))
+})
+
+test('the timeout does not count while the network is down', async () => {
+  control.settings.set((s) => ({ ...s, packagingSpeed: 'slow' }))
+  const exportId = await startJob()
+  control.dropNetwork()
+  const { result } = renderHook(() => useExportJob(exportId, { intervalMs: 20, timeoutMs: 150 }), { wrapper })
+  await waitFor(() => expect(result.current.isWaitingForNetwork).toBe(true))
+
+  await sleep(300)
+  expect(result.current.isTimedOut).toBe(false)
+
+  control.restoreNetwork()
+  await waitFor(() => expect(result.current.isWaitingForNetwork).toBe(false))
+  await waitFor(() => expect(result.current.isTimedOut).toBe(true))
 })

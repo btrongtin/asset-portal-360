@@ -12,3 +12,20 @@ export function formatBytes(bytes: number): string {
   }
   return `${Number(value.toFixed(1))} ${unit}`
 }
+
+/** Time left for people: `20 s`, `1 min 35 s`, `2 min`, `1 h 2 min`; never `0 s`. */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(1, Math.round(seconds))
+  if (total < 60) return `${total} s`
+  if (total < 3600) {
+    const s = total % 60
+    return s === 0 ? `${Math.floor(total / 60)} min` : `${Math.floor(total / 60)} min ${s} s`
+  }
+  const m = Math.floor((total % 3600) / 60)
+  return m === 0 ? `${Math.floor(total / 3600)} h` : `${Math.floor(total / 3600)} h ${m} min`
+}
+
+/** A 0–1 ratio as a whole percent, rounded down so it reads 100% only when done. */
+export function formatPercent(ratio: number): string {
+  return `${Math.floor(Math.min(1, Math.max(0, ratio)) * 100)}%`
+}

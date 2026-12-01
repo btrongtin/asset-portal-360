@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { formatBytes } from './format'
+import { formatBytes, formatDuration, formatPercent } from './format'
 
 test.each([
   [0, '0 B'],
@@ -14,4 +14,27 @@ test.each([
   [2_340_000_000, '2.3 GB'],
 ])('formatBytes(%d) is %s', (bytes, text) => {
   expect(formatBytes(bytes)).toBe(text)
+})
+
+test.each([
+  [20, '20 s'],
+  [0.3, '1 s'],
+  [59.6, '1 min'],
+  [95, '1 min 35 s'],
+  [120, '2 min'],
+  [3_725, '1 h 2 min'],
+])('formatDuration(%d) is %s', (seconds, text) => {
+  expect(formatDuration(seconds)).toBe(text)
+})
+
+test.each([
+  [0, '0%'],
+  [0.634, '63%'],
+  // Never 100% before the last byte.
+  [0.999, '99%'],
+  [1, '100%'],
+  [1.2, '100%'],
+  [-0.1, '0%'],
+])('formatPercent(%d) is %s', (ratio, text) => {
+  expect(formatPercent(ratio)).toBe(text)
 })

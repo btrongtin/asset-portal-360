@@ -1,5 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ExportJob, ExportStatus } from '@/domain/export'
 import { ApiError, type ApiClientError, NetworkError } from '@/shared/api/http'
 import type { TrackedJob } from '../core/tray-view'
@@ -19,8 +19,12 @@ export const exportJobQueryKey = (exportId: string | null) => ['export-job', exp
 
 const isFinal = (job: ExportJob | undefined) => job !== undefined && FINAL_STATUSES.includes(job.status)
 
-/** A 4xx will not change on the next poll; network errors and 5xx may. */
-const isPermanent = (error: ApiClientError | null): error is ApiError => error instanceof ApiError && error.status < 500
+/**
+ * Only "not found" / "gone" ends polling: another 4xx (a 429, a proxy's 408) or an
+ * unreadable answer (a captive portal page) may well pass on the next poll.
+ */
+const isPermanent = (error: ApiClientError | null): error is ApiError =>
+  error instanceof ApiError && (error.status === 404 || error.status === 410)
 
 /**
  * Polls an export job until it is ready, failed or cancelled, the component
@@ -47,17 +51,26 @@ export function useExportJob(
   const finished = isFinal(query.data)
   const error = isPermanent(query.error) ? query.error : null
   const stopped = finished || error !== null
+  // A failed poll, or a poll TanStack paused because the browser reports offline.
+  const waiting = !finished && (query.error instanceof NetworkError || query.fetchStatus === 'paused')
 
+  // Time spent polling in this round; the clock stops while the network is down.
+  const spent = useRef({ round: '', ms: 0 })
   useEffect(() => {
-    if (exportId === null || stopped) return
-    const timer = setTimeout(() => setTimedOut({ exportId, round }), timeoutMs)
-    return () => clearTimeout(timer)
-  }, [exportId, stopped, timeoutMs, round])
+    if (exportId === null || stopped || waiting) return
+    const key = `${exportId}:${round}`
+    if (spent.current.round !== key) spent.current = { round: key, ms: 0 }
+    const since = performance.now()
+    const timer = setTimeout(() => setTimedOut({ exportId, round }), Math.max(0, timeoutMs - spent.current.ms))
+    return () => {
+      clearTimeout(timer)
+      spent.current.ms += performance.now() - since
+    }
+  }, [exportId, stopped, waiting, timeoutMs, round])
 
   return {
     job: query.data,
-    // A failed poll, or a poll TanStack paused because the browser reports offline.
-    isWaitingForNetwork: !finished && (query.error instanceof NetworkError || query.fetchStatus === 'paused'),
+    isWaitingForNetwork: waiting,
     isTimedOut: isTimedOut && !stopped,
     error,
     retry: () => {

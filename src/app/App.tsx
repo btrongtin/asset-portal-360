@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { DemoControlsPanel } from '@/features/demo-controls/ui/DemoControlsPanel'
 import { ExportDialog } from '@/features/export/ui/ExportDialog'
 import { ExportStatusAnnouncer, ExportTray } from '@/features/export/ui/ExportTray'
 import { useActiveExport } from '@/features/export/ui/use-active-export'
@@ -12,7 +13,7 @@ const PRODUCT_ID = 'wrenmoor-sofa'
 
 function Breadcrumb({ items }: { items: string[] }) {
   return (
-    <nav aria-label="Breadcrumb" className="mx-auto flex h-14 max-w-(--container) items-center px-(--gutter)">
+    <nav aria-label="Breadcrumb" className="flex h-14 min-w-0 flex-1 items-center">
       <ol className="flex min-w-0 items-center gap-2 text-sm text-ink-3">
         {items.map((item, index) => {
           const isFirst = index === 0
@@ -22,7 +23,7 @@ function Breadcrumb({ items }: { items: string[] }) {
               {!isFirst && <span aria-hidden="true">›</span>}
               <span
                 aria-current={isLast ? 'page' : undefined}
-                className={isFirst ? 'font-semibold text-ink' : isLast ? 'truncate text-ink-2' : 'truncate'}
+                className={isFirst ? 'font-semibold whitespace-nowrap text-ink' : isLast ? 'truncate text-ink-2' : 'truncate'}
               >
                 {item}
               </span>
@@ -64,10 +65,15 @@ export function App() {
     // A column, so the phone tray (sticky, last) rests on the bottom edge even on a short page.
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="border-b bg-paper">
-        <Breadcrumb items={crumbs} />
+        {/* Wraps so that, on phones, the open Demo controls panel sits on its own row below. */}
+        <div className="mx-auto flex max-w-(--container) flex-wrap items-center gap-x-3 px-(--gutter)">
+          <Breadcrumb items={crumbs} />
+          <DemoControlsPanel />
+        </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-(--container) flex-1 content-start gap-6 px-(--gutter) py-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 lg:py-10">
+      {/* md+: room at the end so the page scrolls clear of the floating Demo controls button and tray. */}
+      <main className="mx-auto grid w-full max-w-(--container) flex-1 content-start gap-6 px-(--gutter) py-6 md:pb-24 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 lg:pt-10">
         <section aria-label="360 view" className="min-w-0">
           <div className="stage aspect-16/10 w-full overflow-hidden rounded-card border shadow-card">
             {product && variant && <ProductViewer variant={variant} productName={product.name} />}
@@ -116,6 +122,8 @@ export function App() {
           retryingPackaging={activeExport.retryingPackaging}
           retryPackagingError={activeExport.retryPackagingError}
           onRetryPolling={activeExport.retryPolling}
+          onDownload={activeExport.startDownload}
+          onResumeDownload={activeExport.resumeDownload}
           onDismiss={() => {
             activeExport.dismiss()
             // The tray and its Close button are gone: hand focus back to where exports start.
