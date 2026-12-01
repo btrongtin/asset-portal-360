@@ -1,5 +1,5 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: coral (dealt 1/3, seed client-portal-cgi-studio-4907·ee9bf456·2026-11-30·r0) · signature: the product turning on a lit desk · v2.0.0 */
-/* critique: warm paper and one ink keep the render the brightest thing on screen; coral is spent only on focus and the settled state. */
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: coral re-tinted linen + sage by request · modes: light+dark (dealt 1/3, seed client-portal-cgi-studio-4907·ee9bf456·2026-11-30·r0) · signature: the product turning on a lit desk · v2.0.0 */
+/* critique: linen paper and a green-black ink keep the render the brightest thing on screen; sage is spent on the primary action, the load bar and focus. */
 /* waive: fonts — General Sans is not on npm; Geist (self-hosted) stands in for the body, Geist Mono for figures. */
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -7,6 +7,9 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "./tokens.css";
+
+/* shadcn's `dark:` utilities follow the page's mode, not only the system setting. */
+@custom-variant dark (&:where([data-mode=dark], [data-mode=dark] *));
 
 @theme inline {
   --font-sans: var(--font-body);
@@ -51,7 +54,7 @@
   }
 }
 
-/* shadcn roles point at the Coral tokens. Dark theme is out of scope. */
+/* shadcn roles point at the Coral tokens; the dark values come from [data-mode='dark'] in tokens.css. */
 :root {
   --background: var(--color-paper);
   --foreground: var(--color-ink);
@@ -91,6 +94,10 @@
     font-size: var(--text-base);
     line-height: 1.5;
   }
+  /* Light text on dark reads heavier: take 50 units off the body weight. */
+  [data-mode='dark'] body {
+    font-weight: 350;
+  }
   h1,
   h2,
   h3 {
@@ -128,6 +135,6 @@
   /* The viewer sits on a desk lit from the left. */
   .stage {
     background-color: var(--color-desk);
-    background-image: radial-gradient(90% 120% at 0% 30%, var(--color-cotton), transparent 62%);
+    background-image: radial-gradient(90% 120% at 0% 30%, var(--color-plate), transparent 62%);
   }
 }
