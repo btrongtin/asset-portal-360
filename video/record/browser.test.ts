@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clipBox, unionBox } from './browser.ts'
+import { clipBox, pollUntil, unionBox } from './browser.ts'
 
 describe('unionBox', () => {
   it('covers every box', () => {
@@ -26,5 +26,20 @@ describe('clipBox', () => {
   it('leaves a box inside the bounds alone', () => {
     const box = { x: 50, y: 650, width: 100, height: 20 }
     expect(clipBox(box, bounds)).toEqual(box)
+  })
+})
+
+describe('pollUntil', () => {
+  it('returns the first value that passes', async () => {
+    let n = 0
+    const read = async () => ++n
+    await expect(pollUntil(read, (value) => value >= 3, { what: 'n reaching 3', everyMs: 1 })).resolves.toBe(3)
+  })
+
+  it('fails naming what it waited for once the time is up', async () => {
+    const read = async () => 0
+    await expect(pollUntil(read, (value) => value > 0, { what: 'the download passing 63%', timeoutMs: 30, everyMs: 5 })).rejects.toThrow(
+      /the download passing 63%/,
+    )
   })
 })

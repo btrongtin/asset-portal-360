@@ -2,7 +2,25 @@ import type { Locator, Page } from 'playwright'
 import type { Box } from '../shared/timeline.ts'
 import { dragPath, type Point } from './human-drag.ts'
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Reads until `done` accepts the value. Fails after `timeoutMs`, naming `what` it waited for: a
+ * locator's own timeout never fires while the element exists, so polling a value needs its own.
+ */
+export async function pollUntil<T>(
+  read: () => Promise<T>,
+  done: (value: T) => boolean,
+  { what, timeoutMs = 15_000, everyMs = 50 }: { what: string; timeoutMs?: number; everyMs?: number },
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await read()
+    if (done(value)) return value
+    if (Date.now() > deadline) throw new Error(`${what} did not happen within ${timeoutMs} ms`)
+    await sleep(everyMs)
+  }
+}
 
 /** Drags along a hand-paced path, keeping to its timing on the wall clock. */
 export async function humanDrag(page: Page, from: Point, to: Point, durationMs: number): Promise<void> {

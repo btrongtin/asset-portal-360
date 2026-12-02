@@ -8,8 +8,9 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Locator, type Page } from 'playwright'
 import { createTimeline, type TimelineRecorder } from '../shared/timeline.ts'
-import { boxOf, clipBox, humanDrag, unionBox, waitUntilStill } from './browser.ts'
+import { boxOf, clipBox, humanDrag, pollUntil, sleep, unionBox, waitUntilStill } from './browser.ts'
 import { installCursor } from './cursor.ts'
+import { resumeProblem } from './resume-check.ts'
 
 const APP_URL = process.env.DEMO_URL ?? 'http://localhost:4174'
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url))
@@ -19,8 +20,6 @@ const SIZE = { width: 1920, height: 1080 }
 /** Where the script stops the download (the caption uses the percent the tray shows). */
 const DROP_AT_PERCENT = 63
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 /** Waits until the canvas has drawn a frame whose URL contains `part`. */
 async function waitForDrawn(page: Page, part: string): Promise<void> {
   await page.waitForFunction(
@@ -29,8 +28,10 @@ async function waitForDrawn(page: Page, part: string): Promise<void> {
   )
 }
 
+/** The bar's percent; NaN once the bar is gone (the download finished) or says nothing. */
 async function valueNow(bar: Locator): Promise<number> {
-  return Number(await bar.getAttribute('aria-valuenow'))
+  const value = await bar.getAttribute('aria-valuenow', { timeout: 200 }).catch(() => null)
+  return value === null ? Number.NaN : Number(value)
 }
 
 async function prepare(page: Page, viewer: Locator): Promise<void> {
@@ -114,8 +115,9 @@ async function act(page: Page, viewer: Locator, timeline: TimelineRecorder, step
   step('drop')
   const bar = tray.getByRole('progressbar', { name: 'Downloading' })
   await bar.waitFor()
-  while ((await valueNow(bar)) < DROP_AT_PERCENT) await sleep(50)
-  const dropAt = await valueNow(bar)
+  const dropAt = await pollUntil(() => valueNow(bar), (percent) => percent >= DROP_AT_PERCENT, {
+    what: `the download passing ${DROP_AT_PERCENT}%`,
+  })
   await panel.getByRole('button', { name: 'Drop network now' }).click()
   timeline.mark('drop', { value: dropAt })
 
@@ -131,12 +133,25 @@ async function act(page: Page, viewer: Locator, timeline: TimelineRecorder, step
   await panel.getByRole('button', { name: 'Restore network' }).click()
   timeline.mark('restore')
 
+  // The lowest percent after the network came back: a download that started over would dip to 0.
+  let lowest = lostAt
+  const track = async () => {
+    const percent = await valueNow(bar)
+    if (Number.isFinite(percent)) lowest = Math.min(lowest, percent)
+    return percent
+  }
+
   step('resumed')
-  while ((await valueNow(bar)) <= lostAt) await sleep(50)
+  await pollUntil(track, (percent) => percent > lostAt, { what: `the download passing ${lostAt}% again` })
   timeline.mark('resumed', { box: await boxOf(tray) })
 
   step('done')
-  await tray.getByText(/^Downloaded /).waitFor()
+  const downloaded = tray.getByText(/^Downloaded /)
+  await pollUntil(
+    async () => (await track(), (await downloaded.count()) > 0),
+    (finished) => finished,
+    { what: 'the download finishing' },
+  )
   timeline.mark('done')
 
   step('log-shown')
@@ -149,6 +164,10 @@ async function act(page: Page, viewer: Locator, timeline: TimelineRecorder, step
   const table = panel.getByRole('table', { name: 'Request log' })
   const rows = await table.locator('tbody tr').filter({ hasText: '/file' }).all()
   if (rows.length < 2) throw new Error(`expected the dropped and the resumed file request in the log, found ${rows.length}`)
+  // The log is newest first: the top /file row is the request that finished the download.
+  const [, , status, range] = await rows[0].locator('td').allTextContents()
+  const problem = resumeProblem({ status: status ?? '', range: range ?? '' }, lowest, lostAt)
+  if (problem) throw new Error(`the take does not show a resumed download: ${problem}`)
   // The log scrolls sideways inside the panel: keep only the part of the rows on screen.
   const visible = await boxOf(table.locator('xpath=..'))
   timeline.mark('log-shown', { box: clipBox(unionBox(await Promise.all(rows.map(boxOf))), visible) })
